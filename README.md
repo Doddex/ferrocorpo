@@ -2,10 +2,12 @@
 
 App di allenamento in italiano per chi ha una sbarra, un tappetino e il proprio corpo.
 
-- 69 esercizi animati da un atleta 3D che si ruota col dito, con i muscoli al lavoro evidenziati
+- 79 esercizi animati da un atleta 3D che si ruota col dito, con i muscoli al lavoro evidenziati
 - Programma su misura da 2 a 6 giorni, con progressione automatica verso le varianti più difficili
 - Allenamento guidato: conteggio, voce, recuperi, registrazione delle ripetizioni reali
-- Record, diario, muscoli allenati, livelli e traguardi
+- Otto alberi delle skill: muscle-up, front e back lever, planche, verticale, L-sit, un braccio, pistol
+- Sfide di 30 giorni, promemoria nel calendario, note personali, peso e vita
+- Record, diario, andamento per esercizio, muscoli allenati, livelli e traguardi
 - Ogni esercizio si salva come GIF
 - Si installa sul telefono e funziona offline
 
