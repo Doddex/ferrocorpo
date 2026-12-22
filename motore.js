@@ -93,147 +93,130 @@ const Motore = (() => {
     return R;
   }
 
-  /* ---------- modello ---------- */
-  const COL = { skin: 0xd8c6b4, mus: 0xe6d6c5, short: 0x173534, hair: 0x2a2422, shoe: 0xf6f8f5, sole: 0xff5a36 };
+  /* ---------- modello scolpito (dati in corpo.js) ---------- */
   const lin = (h) => new T.Color(h).convertSRGBToLinear();
-  const HOT = lin(0xff3d1a), WARM = lin(0xffa78c);
   const MUS = ['petto', 'dorsali', 'trapezio', 'spalle', 'bicipiti', 'tricipiti', 'avambracci', 'addome', 'obliqui', 'lombari', 'glutei', 'quadricipiti', 'femorali', 'polpacci', 'adduttori'];
-  const mat = {}, G = {};
-  let scene, cam, ren, light, barG, matG, ground, failed = false;
-  const SIZE = 1100;
+  const REST = { p: [0, 1, 0], h: [.648, 1.44, .207], e: [.3, 0, -1], d: [.6, 0, .8], f: [.177, .231, .172], k: [.05, .2, 1], t: [.1, 0, 1] };
+  const G = {}, U = { uH: { value: new Float32Array(15) }, uG: { value: 0 } };
+  let scene, cam, ren, light, barG, matG, ground, disc, bones, inv, rest, failed = false;
+  const SIZE = 1200;
+
+  /* ossa: posizione e orientamento di ogni segmento, più quattro ossa ausiliarie che assorbono la torsione */
+  const basis = (pos, down, front) => {
+    const y = down.clone().normalize().negate(); let z = front.clone().addScaledVector(y, -front.dot(y));
+    if (z.lengthSq() < 1e-5) { z = Z.clone().addScaledVector(y, -Z.dot(y)); if (z.lengthSq() < 1e-5) z = X.clone(); }
+    z.normalize(); return { p: pos, q: new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(y.clone().cross(z), y, z)) };
+  };
+  const sub = (a, b) => a.clone().sub(b);
+  function frames(R, ex) {
+    const o = { pelvis: { p: R.P, q: R.qp }, abd: { p: R.A, q: R.qa }, chest: { p: R.C, q: R.qc }, head: { p: R.H, q: R.qh } };
+    for (const s of ['l', 'r']) {
+      const L = R[s]; o['ua' + s] = basis(L.S, sub(L.E, L.S), L.ep.clone().negate()); o['fa' + s] = basis(L.E, sub(L.W, L.E), L.ep.clone().negate());
+      o['th' + s] = basis(L.Hp, sub(L.K, L.Hp), L.kp); o['sh' + s] = basis(L.K, sub(L.F, L.K), L.kp);
+      const hd = L.hd; o['ha' + s] = basis(L.W, hd, ex && ex.b ? V([0, 0, ex.sup ? -1 : 1]) : Math.abs(hd.y) < .75 ? V([0, -1, 0]) : V([s === 'l' ? -1 : 1, 0, 0]));
+      const z = L.td.clone(), hint = sub(L.K, L.F).normalize().addScaledVector(L.kp, .3), y = hint.addScaledVector(z, -hint.dot(z)).normalize();
+      o['ft' + s] = { p: L.F, q: new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(y.clone().cross(z), y, z)) };
+      half(o, 'dl' + s, 'ua' + s, R.qc); half(o, 'hp' + s, 'th' + s, R.qp);
+    }
+    return o;
+  }
+  function half(o, n, u, par) { // segue la direzione dell'arto ma solo metà della rotazione sul suo asse
+    const pi = par.clone().invert(), a = pi.clone().multiply(o[u].q); if (!rest) { o[n] = { p: o[u].p, q: o[u].q.clone(), loc: a }; return; }
+    const u0 = rest[n].loc, dn = V([0, -1, 0]), sw = new T.Quaternion().setFromUnitVectors(dn.clone().applyQuaternion(u0), dn.clone().applyQuaternion(a)), tw = sw.clone().invert().multiply(a).multiply(u0.clone().invert());
+    if (tw.w < 0) tw.set(-tw.x, -tw.y, -tw.z, -tw.w);
+    o[n] = { p: o[u].p, q: par.clone().multiply(sw).multiply(new T.Quaternion().slerp(tw, .5)).multiply(u0) };
+  }
+  const BONES = ['pelvis', 'abd', 'chest', 'head', 'dll', 'ual', 'fal', 'dlr', 'uar', 'far', 'hpl', 'thl', 'shl', 'hpr', 'thr', 'shr'], ONE = V([1, 1, 1]);
+  const bytes = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+  function geo(n) {
+    const c = CORPO[n], g = new T.BufferGeometry(), q = new Uint16Array(bytes(c.p).buffer), p = new Float32Array(q.length); for (let i = 0; i < q.length; i++) p[i] = q[i] / 65535 * c.s + c.lo[i % 3];
+    g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(new Int8Array(bytes(c.m).buffer), 3, true)); g.setIndex(new T.BufferAttribute(new Uint16Array(bytes(c.i).buffer), 1));
+    if (c.w) { const w = new T.InterleavedBuffer(bytes(c.w), 8); g.setAttribute('skinIndex', new T.InterleavedBufferAttribute(w, 4, 0)); g.setAttribute('skinWeight', new T.InterleavedBufferAttribute(w, 4, 4, true)); }
+    if (c.u) g.setAttribute('aMus', new T.BufferAttribute(bytes(c.u), 4));
+    return g;
+  }
+  function material(col, o = {}) {
+    const m = new T.MeshStandardMaterial({ color: lin(col), roughness: o.r ?? .56, metalness: 0, skinning: !!o.skin });
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, U, { uRim: { value: o.rim ?? .5 } });
+      if (o.mus) {
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMus; uniform float uH[15]; varying float vHeat;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeat = max(uH[int(aMus.x + .5)] * aMus.z, uH[int(aMus.y + .5)] * aMus.w) / 255.;');
+        s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+          float hh = clamp(vHeat, 0., 1.); vec3 warm = vec3(1., .30, .16), hot = vec3(1., .035, .008);
+          vec3 hc = mix(warm, hot, smoothstep(.45, .95, hh)); diffuseColor.rgb = mix(diffuseColor.rgb, hc, smoothstep(.04, .42, hh) * mix(.62, .97, smoothstep(.4, .95, hh)));`)
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += hc * smoothstep(.1, 1., hh) * (.10 + .34 * uG);');
+        s.fragmentShader = 'varying float vHeat; uniform float uG;\n' + s.fragmentShader;
+      }
+      s.fragmentShader = 'uniform float uRim;\n' + s.fragmentShader.replace('#include <tonemapping_fragment>', `float fr = pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 3.2);
+        gl_FragColor.rgb += vec3(.36, .92, .82) * fr * uRim * (.45 + .55 * normal.y);\n#include <tonemapping_fragment>`);
+    };
+    m.customProgramCacheKey = () => 'f' + (o.mus ? 1 : 0) + (o.skin ? 1 : 0); return m;
+  }
 
   function init() {
     if (ren || failed) return !failed;
-    try { ren = new T.WebGLRenderer({ antialias: true, alpha: true }); } catch (e) { failed = true; return false; }
-    ren.setSize(SIZE, SIZE, false); ren.setScissorTest(true); ren.setClearColor(0, 0);
-    ren.outputEncoding = T.sRGBEncoding;
+    try { ren = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' }); } catch (e) { failed = true; return false; }
+    ren.setSize(SIZE, SIZE, false); ren.setScissorTest(true); ren.setClearColor(0, 0); ren.outputEncoding = T.sRGBEncoding;
     ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
     scene = new T.Scene(); cam = new T.PerspectiveCamera(28, 1, .1, 40);
-    scene.add(new T.HemisphereLight(0xffffff, 0x2f6a66, .62));
-    light = new T.DirectionalLight(0xfff3e4, .88); light.castShadow = true;
-    light.shadow.mapSize.set(1024, 1024); light.shadow.radius = 5; light.shadow.bias = -.0006; light.shadow.normalBias = .012;
-    Object.assign(light.shadow.camera, { left: -1.9, right: 1.9, top: 1.9, bottom: -1.9, near: .5, far: 9 });
-    scene.add(light, light.target);
-    G.rim = new T.DirectionalLight(0x9fe8dc, .42); scene.add(G.rim, G.rim.target);
+    scene.add(new T.HemisphereLight(0xeafffa, 0x24504a, .46));
+    light = new T.DirectionalLight(0xfff0dd, .9); light.castShadow = true;
+    light.shadow.mapSize.set(2048, 2048); light.shadow.radius = 4; light.shadow.bias = -.0004; light.shadow.normalBias = .016;
+    Object.assign(light.shadow.camera, { left: -1.8, right: 1.8, top: 1.8, bottom: -1.8, near: .5, far: 9 }); scene.add(light, light.target);
+    G.rim = new T.DirectionalLight(0x8ff5e4, .75); scene.add(G.rim, G.rim.target); G.fill = new T.DirectionalLight(0xffc9b0, .16); scene.add(G.fill, G.fill.target);
 
-    const std = (c, r) => new T.MeshStandardMaterial({ color: lin(c), roughness: r || .62, metalness: .02 });
-    for (const m of MUS) { mat[m] = std(m === 'glutei' ? COL.short : COL.mus); mat[m].userData.base = mat[m].color.clone(); }
-    for (const k of ['skin', 'short', 'hair', 'shoe', 'sole']) mat[k] = std(COL[k], k === 'hair' ? .9 : .62);
-    const sph = new T.SphereGeometry(1, 28, 20);
-    const add = (g, geo, m) => { const o = new T.Mesh(geo, mat[m]); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
-    const ell = (g, m, x, y, z, a, b, c, rz, rx) => { const o = add(g, sph, m); o.position.set(x, y, z); o.scale.set(a, b, c); o.rotation.set((rx || 0) * D, 0, (rz || 0) * D); return o; };
-    const cap = (g, m, r1, r2, L, y0) => { // tronco di cono arrotondato lungo -y
-      const pts = [];
-      for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + i / 8 * Math.PI / 2; pts.push(new T.Vector2(Math.cos(a) * r2 + 1e-4, -L + Math.sin(a) * r2)); }
-      for (let i = 0; i <= 8; i++) { const a = i / 8 * Math.PI / 2; pts.push(new T.Vector2(Math.cos(a) * r1 + 1e-4, Math.sin(a) * r1)); }
-      const o = add(g, new T.LatheGeometry(pts, 26), m); o.position.y = y0 || 0; return o;
-    };
-    const grp = (n) => { G[n] = new T.Group(); scene.add(G[n]); return G[n]; };
-    let g = grp('pelvis');
-    ell(g, 'short', 0, .015, 0, .142, .112, .098);
-    for (const s of [1, -1]) ell(g, 'glutei', .066 * s, -.025, -.056, .078, .088, .068);
-    g = grp('abd');
-    ell(g, 'skin', 0, 0, 0, .118, .17, .086);
-    for (const s of [1, -1]) {
-      for (let i = 0; i < 3; i++) ell(g, 'addome', .034 * s, .078 - i * .066, .064 - i * .002, .034, .034, .027);
-      ell(g, 'obliqui', .088 * s, 0, .012, .038, .125, .066, 2 * s);
-      ell(g, 'lombari', .036 * s, -.01, -.062, .031, .125, .03);
-    }
-    g = grp('chest');
-    ell(g, 'skin', 0, .12, -.004, .15, .185, .1);
-    ell(g, 'skin', 0, .215, -.012, .168, .066, .07);
-    for (const s of [1, -1]) {
-      ell(g, 'petto', .07 * s, .178, .058, .088, .068, .036, 14 * s);
-      ell(g, 'dorsali', .098 * s, .095, -.044, .064, .152, .058, -14 * s);
-      ell(g, 'trapezio', .078 * s, .262, -.024, .088, .036, .042, -20 * s);
-      ell(g, 'trapezio', .044 * s, .168, -.084, .046, .1, .026, -8 * s);
-    }
-    cap(g, 'skin', .05, .057, .1, .345);
-    g = grp('head');
-    ell(g, 'skin', 0, .108, .004, .074, .1, .09);
-    ell(g, 'skin', 0, .048, .026, .054, .052, .06);
-    ell(g, 'skin', 0, .088, .094, .012, .02, .015);
-    ell(g, 'hair', 0, .134, -.012, .079, .083, .091);
-    ell(g, 'hair', 0, .162, .03, .06, .04, .056);
-    for (const s of [1, -1]) { ell(g, 'skin', .075 * s, .09, -.004, .011, .024, .016); ell(g, 'hair', .028 * s, .104, .085, .0075, .0075, .006); ell(g, 'hair', .029 * s, .124, .083, .017, .004, .007, -5 * s); }
+    const rf = frames(solve(pose(REST))); rest = rf; const m4 = (f) => new T.Matrix4().compose(f.p, f.q, ONE);
+    bones = BONES.map(() => { const b = new T.Bone(); b.matrixAutoUpdate = false; return b; }); inv = BONES.map((n) => m4(rf[n]).invert());
+    const sk = new T.Skeleton(bones, inv), I4 = new T.Matrix4(), skin = material(0xd8ae8a, { skin: 1, mus: 1, r: .5 }), cloth = material(0x12302f, { skin: 1, mus: 1, r: .86, rim: .7 });
+    const sm = (n, m) => { const o = new T.SkinnedMesh(geo(n), m); o.bind(sk, I4); o.frustumCulled = false; o.castShadow = o.receiveShadow = true; scene.add(o); return o; };
+    G.hi = [sm('body', skin), sm('short', cloth)]; G.lo = [sm('bodyLo', skin), sm('shortLo', cloth)];
+    const flesh = material(0xd8ae8a, { r: .5 }), dark = material(0x261d1a, { r: .78, rim: .35 }), white = material(0xf7faf8, { r: .5 }), coral = material(0xff4d24, { r: .55 }), eye = new T.MeshStandardMaterial({ color: lin(0x14201f), roughness: .15 });
+    const rig = (n) => { const g = new T.Group(); g.matrixAutoUpdate = false; scene.add(g); return (G[n] = g); }, add = (g, ge, m) => { const o = new T.Mesh(ge, m); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+    const sph = new T.SphereGeometry(1, 20, 14), ball = (g, m, x, y, z, a, b, c, rz) => { const o = add(g, sph, m); o.position.set(x, y, z); o.scale.set(a, b, c); o.rotation.z = (rz || 0) * D; return o; };
+    let g = rig('head'); add(g, geo('head'), flesh); add(g, geo('hair'), dark);
+    for (const s of [1, -1]) { ball(g, white, .0272 * s, .0985, .0725, .0125, .0088, .0125); ball(g, eye, .0268 * s, .0985, .0795, .0066, .0072, .0066); ball(g, dark, .029 * s, .1165, .0872, .0165, .0034, .006, -7 * s); }
+    const band = new T.CylinderGeometry(1, 1, 1, 28), sho = geo('shoe'), sol = geo('sole');
     for (const s of ['l', 'r']) {
-      g = grp('ua' + s); cap(g, 'skin', .049, .037, .29);
-      ell(g, 'spalle', 0, -.022, 0, .062, .078, .062);
-      ell(g, 'bicipiti', 0, -.155, .017, .036, .096, .034);
-      ell(g, 'tricipiti', 0, -.145, -.019, .039, .108, .035);
-      g = grp('fa' + s); cap(g, 'skin', .037, .025, .27);
-      ell(g, 'avambracci', .007, -.075, .004, .041, .088, .038);
-      ell(g, 'avambracci', -.012, -.085, -.004, .034, .086, .034);
-      g = grp('ha' + s);
-      G['open' + s] = new T.Group(); G['fist' + s] = new T.Group(); g.add(G['open' + s], G['fist' + s]);
-      ell(G['open' + s], 'skin', 0, -.045, 0, .039, .047, .018);
-      for (let i = 0; i < 4; i++) ell(G['open' + s], 'skin', -.029 + i * .0193, -.108 + Math.abs(i - 1.4) * .007, 0, .0098, .042, .0105);
-      ell(G['open' + s], 'skin', s === 'l' ? -.045 : .045, -.05, .008, .011, .034, .012, s === 'l' ? -32 : 32);
-      ell(G['fist' + s], 'skin', 0, -.04, -.006, .04, .046, .026);
-      for (let i = 0; i < 4; i++) ell(G['fist' + s], 'skin', -.03 + i * .02, -.082, .012, .0115, .024, .032);
-      g = grp('th' + s); const o = s === 'l' ? 1 : -1;
-      cap(g, 'skin', .078, .049, .43); cap(g, 'short', .087, .083, .11);
-      ell(g, 'quadricipiti', .024 * o, -.215, .024, .049, .165, .046, 3 * o);
-      ell(g, 'quadricipiti', -.02 * o, -.245, .026, .041, .14, .04, -4 * o);
-      ell(g, 'femorali', .02 * o, -.225, -.03, .036, .15, .04);
-      ell(g, 'femorali', -.02 * o, -.225, -.03, .036, .15, .04);
-      ell(g, 'adduttori', -.036 * o, -.165, -.004, .036, .115, .046);
-      ell(g, 'skin', 0, -.43, .012, .046, .05, .046);
-      g = grp('sh' + s); cap(g, 'skin', .046, .031, .43);
-      ell(g, 'polpacci', .017 * o, -.125, -.022, .034, .105, .037);
-      ell(g, 'polpacci', -.018 * o, -.138, -.022, .034, .112, .037);
-      g = grp('ft' + s);
-      ell(g, 'shoe', 0, -.036, .052, .043, .036, .122); ell(g, 'shoe', 0, -.022, -.018, .037, .043, .05);
-      const so = add(g, new T.CylinderGeometry(1, 1, 1, 26), 'sole'); so.scale.set(.044, .016, .126); so.position.set(0, -.068, .044);
+      g = rig('ha' + s); G['open' + s] = add(g, geo('open' + s), flesh); G['fist' + s] = add(g, geo('fist' + s), flesh);
+      g = rig('fa' + s); const b = add(g, band, coral); b.scale.set(.0305, .046, .0285); b.position.y = -.236;
+      g = rig('ft' + s); add(g, sho, white); add(g, sol, coral);
+      g = rig('sh' + s); const k = add(g, band, dark); k.scale.set(.0365, .075, .0365); k.position.y = -.405;
     }
-    // sbarra, tappetino, ombra a terra
-    const steel = new T.MeshStandardMaterial({ color: lin(0xd5dddb), roughness: .35, metalness: .55 }), post = () => new T.MeshStandardMaterial({ color: lin(0x5fa39c), roughness: .6 });
-    const cyl = (r, L, m, x, y, z, rz) => { const o = new T.Mesh(new T.CylinderGeometry(r, r, L, 20), m); o.position.set(x, y, z); o.rotation.z = rz || 0; o.castShadow = true; barG.add(o); };
-    barG = new T.Group(); scene.add(barG);
-    cyl(.016, 1.5, steel, 0, BAR, 0, Math.PI / 2);
-    G.posts = [];
-    for (const s of [1, -1]) { const pm = post(); pm.transparent = true; G.posts.push([s, pm]); cyl(.026, BAR + .03, pm, .75 * s, (BAR + .03) / 2, 0); const b = new T.Mesh(new T.BoxGeometry(.09, .04, .8), pm); b.position.set(.75 * s, .02, 0); b.castShadow = true; barG.add(b); }
+    // sbarra, tappetino, pedana
+    const steel = new T.MeshStandardMaterial({ color: lin(0xe6eeec), roughness: .28, metalness: .5 }), post = () => new T.MeshStandardMaterial({ color: lin(0x4b9a92), roughness: .5, transparent: true });
+    const cyl = (r, L, m, x, y, z, rz) => { const o = new T.Mesh(new T.CylinderGeometry(r, r, L, 24), m); o.position.set(x, y, z); o.rotation.z = rz || 0; o.castShadow = true; barG.add(o); return o; };
+    barG = new T.Group(); scene.add(barG); cyl(.016, 1.56, steel, 0, BAR, 0, Math.PI / 2); G.posts = [];
+    for (const s of [1, -1]) { const pm = post(); G.posts.push([s, pm]); cyl(.028, BAR + .05, pm, .76 * s, (BAR + .05) / 2, 0); cyl(.034, .05, coral, .76 * s, BAR, 0); const b = new T.Mesh(new T.BoxGeometry(.1, .04, .86), pm); b.position.set(.76 * s, .02, 0); b.castShadow = true; barG.add(b); }
     matG = new T.Group(); scene.add(matG);
-    const sh = new T.Shape(), w = .36, l = 1.02, rr = .05;
-    sh.moveTo(-w + rr, -l); sh.lineTo(w - rr, -l); sh.quadraticCurveTo(w, -l, w, -l + rr); sh.lineTo(w, l - rr); sh.quadraticCurveTo(w, l, w - rr, l); sh.lineTo(-w + rr, l); sh.quadraticCurveTo(-w, l, -w, l - rr); sh.lineTo(-w, -l + rr); sh.quadraticCurveTo(-w, -l, -w + rr, -l);
-    const mm = new T.Mesh(new T.ExtrudeGeometry(sh, { depth: .012, bevelEnabled: false }), new T.MeshStandardMaterial({ color: lin(0x2a8a80), roughness: .9 }));
-    mm.rotation.x = -Math.PI / 2; mm.position.y = -.012; mm.receiveShadow = true; matG.add(mm);
-    ground = new T.Mesh(new T.PlaneGeometry(14, 14), new T.ShadowMaterial({ opacity: .3 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -.013; ground.receiveShadow = true; scene.add(ground);
+    const rr = (w, l, r) => { const h = new T.Shape(); h.moveTo(-w + r, -l); h.lineTo(w - r, -l); h.quadraticCurveTo(w, -l, w, -l + r); h.lineTo(w, l - r); h.quadraticCurveTo(w, l, w - r, l); h.lineTo(-w + r, l); h.quadraticCurveTo(-w, l, -w, l - r); h.lineTo(-w, -l + r); h.quadraticCurveTo(-w, -l, -w + r, -l); return h; };
+    const mm = new T.Mesh(new T.ExtrudeGeometry(rr(.36, 1.02, .06), { depth: .014, bevelEnabled: false }), new T.MeshStandardMaterial({ color: lin(0x2f9288), roughness: .92 })); mm.rotation.x = -Math.PI / 2; mm.position.y = -.014; mm.receiveShadow = true; matG.add(mm);
+    const edge = rr(.335, .995, .045); edge.holes.push(rr(.327, .987, .04)); const em = new T.Mesh(new T.ShapeGeometry(edge), new T.MeshBasicMaterial({ color: lin(0x9be3d6), transparent: true, opacity: .55 })); em.rotation.x = -Math.PI / 2; em.position.y = .0012; matG.add(em);
+    const tc = document.createElement('canvas'); tc.width = tc.height = 512; const c = tc.getContext('2d'), gr = c.createRadialGradient(256, 256, 0, 256, 256, 256); gr.addColorStop(0, 'rgba(120,235,218,.42)'); gr.addColorStop(.6, 'rgba(70,180,168,.2)'); gr.addColorStop(1, 'rgba(40,130,122,0)'); c.fillStyle = gr; c.fillRect(0, 0, 512, 512);
+    for (const [r, w, a] of [[236, 3, .5], [196, 1.5, .28], [150, 1.5, .2]]) { c.beginPath(); c.arc(256, 256, r, 0, 7); c.lineWidth = w; c.strokeStyle = `rgba(190,255,244,${a})`; c.stroke(); }
+    disc = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(tc), transparent: true, depthWrite: false })); disc.rotation.x = -Math.PI / 2; disc.position.y = -.018; disc.renderOrder = -2; scene.add(disc);
+    ground = new T.Mesh(new T.PlaneGeometry(14, 14), new T.ShadowMaterial({ opacity: .42, depthWrite: false })); ground.rotation.x = -Math.PI / 2; ground.position.y = -.0155; ground.renderOrder = -1; ground.receiveShadow = true; scene.add(ground);
     return true;
   }
-
   const M4 = new T.Matrix4();
-  function place(g, pos, down, front) { // -y lungo l'osso, z verso "front"
-    const y = down.clone().normalize().negate(); let z = front.clone().addScaledVector(y, -front.dot(y));
-    if (z.lengthSq() < 1e-5) { z = Z.clone().addScaledVector(y, -Z.dot(y)); if (z.lengthSq() < 1e-5) z = X.clone(); }
-    z.normalize(); const x = y.clone().cross(z);
-    M4.makeBasis(x, y, z); g.quaternion.setFromRotationMatrix(M4); g.position.copy(pos);
+  function apply(ex, R, o) {
+    const f = frames(R, ex); BONES.forEach((n, i) => bones[i].matrixWorld.compose(f[n].p, f[n].q, ONE));
+    for (const n of ['head', 'hal', 'har', 'fal', 'far', 'ftl', 'ftr', 'shl', 'shr']) { G[n].matrix.compose(f[n].p, f[n].q, ONE); G[n].matrixWorldNeedsUpdate = true; }
+    const fist = !!(ex.b || ex.fist); for (const s of ['l', 'r']) { G['fist' + s].visible = fist; G['open' + s].visible = !fist; }
+    G.hi.forEach((m) => (m.visible = !o.lo)); G.lo.forEach((m) => (m.visible = !!o.lo));
+    barG.visible = !!ex.b; matG.visible = !!ex.mat; matG.position.z = ex.mz || 0;
+    MUS.forEach((m, i) => (U.uH.value[i] = o.heat ? o.heat[m] || 0 : ex.m1.includes(m) ? 1 : ex.m2.includes(m) ? .5 : 0)); U.uG.value = o.glow || 0;
+    return f;
   }
-  function apply(ex, R) {
-    G.pelvis.position.copy(R.P); G.pelvis.quaternion.copy(R.qp);
-    G.abd.position.copy(R.A); G.abd.quaternion.copy(R.qa);
-    G.chest.position.copy(R.C); G.chest.quaternion.copy(R.qc);
-    G.head.position.copy(R.H); G.head.quaternion.copy(R.qh);
-    for (const s of ['l', 'r']) {
-      const L = R[s], sub = (a, b) => a.clone().sub(b);
-      place(G['ua' + s], L.S, sub(L.E, L.S), L.ep.clone().negate());
-      place(G['fa' + s], L.E, sub(L.W, L.E), L.ep.clone().negate());
-      const hd = L.hd, floor = Math.abs(hd.y) < .75;
-      place(G['ha' + s], L.W, hd, ex.b ? V([0, 0, ex.sup ? -1 : 1]) : floor ? V([0, -1, 0]) : V([s === 'l' ? -1 : 1, 0, 0]));
-      G['fist' + s].visible = !!(ex.b || ex.fist); G['open' + s].visible = !G['fist' + s].visible;
-      place(G['th' + s], L.Hp, sub(L.K, L.Hp), L.kp);
-      place(G['sh' + s], L.K, sub(L.F, L.K), L.kp);
-      const z = L.td.clone(), hint = sub(L.K, L.F).normalize().addScaledVector(L.kp, .3);
-      const y = hint.addScaledVector(z, -hint.dot(z)).normalize(), x = y.clone().cross(z);
-      M4.makeBasis(x, y, z); G['ft' + s].quaternion.setFromRotationMatrix(M4); G['ft' + s].position.copy(L.F);
+  /* punti toccabili: osso, centro, verso esterno */
+  const TAP = [['petto', 'chest', [.075, .17, .1], [0, 0, 1]], ['dorsali', 'chest', [.13, .06, -.06], [.5, 0, -1]], ['trapezio', 'chest', [.03, .2, -.1], [0, 0, -1]], ['addome', 'abd', [.02, 0, .09], [0, 0, 1]], ['obliqui', 'abd', [.115, 0, .03], [1, 0, .5]], ['lombari', 'abd', [.03, -.03, -.09], [0, 0, -1]], ['glutei', 'pelvis', [.07, -.03, -.12], [0, 0, -1]],
+    ['spalle', 'ua', [.03, -.03, 0], [1, 0, 0]], ['bicipiti', 'ua', [0, -.17, .05], [0, 0, 1]], ['tricipiti', 'ua', [0, -.15, -.05], [0, 0, -1]], ['avambracci', 'fa', [0, -.1, 0], null], ['quadricipiti', 'th', [.01, -.24, .08], [0, 0, 1]], ['femorali', 'th', [0, -.24, -.07], [0, 0, -1]], ['polpacci', 'sh', [0, -.14, -.05], [0, 0, -1]], ['adduttori', 'th', [-.06, -.12, .03], [-.3, 0, 1]]];
+  function pick(v, nx, ny) {
+    const S = draw(v.cv, v.ex, v.t, v); if (!S) return null; const f = frames(solve(S.q), v.ex); let best = .13, r = null; const asp = v.cv.width / v.cv.height;
+    for (const [m, b, c, n] of TAP) for (const s of [1, -1]) {
+      const k = f[b.length === 2 ? b + (s > 0 ? 'l' : 'r') : b], p = V([c[0] * s, c[1], c[2]]).applyQuaternion(k.q).add(k.p); if (n && V([n[0] * s, n[1], n[2]]).applyQuaternion(k.q).dot(cam.position.clone().sub(p).normalize()) < .12) continue;
+      p.project(cam); const d = Math.hypot((p.x - nx) * asp, p.y - ny); if (d < best) { best = d; r = m; }
     }
-    barG.visible = !!ex.b; matG.visible = !!ex.mat;
-    if (ex.mat) matG.rotation.y = 0, matG.position.z = ex.mz || 0;
-    for (const m of MUS) {
-      const a = ex.m1.includes(m) ? 1 : ex.m2.includes(m) ? .5 : 0, M = mat[m];
-      M.color.copy(a === 1 ? HOT : a ? WARM : M.userData.base);
-      M.emissive.setHex(a === 1 ? 0x5a1004 : a ? 0x2a0d06 : 0);
-    }
+    return r;
   }
   const pts = (R) => [R.H.clone().add(V([0, .2, 0]).applyQuaternion(R.qh)), R.P, R.C, ...['l', 'r'].flatMap((s) => [R[s].S, R[s].E, R[s].W, R[s].K, R[s].F, R[s].F.clone().addScaledVector(R[s].td, .15)])];
   function fit(ex) {
@@ -248,17 +231,18 @@ const Motore = (() => {
   function draw(cv, ex, t, o = {}) {
     if (!init()) return null;
     const w = cv.width, h = cv.height; if (!w || !h) return null;
-    const S = sample(ex, t), R = solve(S.q), F = fit(ex); apply(ex, R);
+    const S = sample(ex, t), R = solve(S.q), F = fit(ex); apply(ex, R, o);
     const az = (o.az ?? ex.az ?? 55) * D, el = (o.el ?? ex.el ?? 12) * D, asp = w / h;
     // ingombro visto dalla camera
     const hw = Math.abs(Math.cos(az)) * F.s.x / 2 + Math.abs(Math.sin(az)) * F.s.z / 2 + .15, hd = Math.abs(Math.sin(az)) * F.s.x / 2 + Math.abs(Math.cos(az)) * F.s.z / 2;
     const hh = F.s.y / 2 * Math.cos(el) + hd * Math.sin(el) + .17, tan = Math.tan(14 * D);
+    disc.scale.setScalar(Math.max(F.s.x, F.s.z, .9) * 1.05 + .75); disc.position.x = F.c.x; disc.position.z = F.c.z;
     const dist = Math.max(hh / tan, hw / tan / asp) * (o.zoom || 1.03) + hd * .75;
     cam.aspect = asp; cam.position.set(F.c.x + Math.sin(az) * Math.cos(el) * dist, F.c.y + Math.sin(el) * dist, F.c.z + Math.cos(az) * Math.cos(el) * dist);
     cam.lookAt(F.c); cam.updateProjectionMatrix();
     for (const [s, m] of G.posts) m.opacity = Math.sin(az) * s > .55 ? .13 : 1;
-    light.position.set(F.c.x + Math.sin(az - .7) * 2.4, 4.4, F.c.z + Math.cos(az - .7) * 2.4); light.target.position.set(F.c.x, .8, F.c.z);
-    G.rim.position.set(F.c.x - Math.sin(az - .5) * 3, 2.6, F.c.z - Math.cos(az - .5) * 3); G.rim.target.position.copy(F.c);
+    light.position.set(F.c.x + Math.sin(az - .75) * 2.6, 4.2, F.c.z + Math.cos(az - .75) * 2.6); light.target.position.set(F.c.x, .8, F.c.z);
+    G.rim.position.set(F.c.x - Math.sin(az - .5) * 3, 2.6, F.c.z - Math.cos(az - .5) * 3); G.rim.target.position.copy(F.c); G.fill.position.set(F.c.x + Math.sin(az + 1) * 3, 1, F.c.z + Math.cos(az + 1) * 3); G.fill.target.position.copy(F.c);
     const k = Math.min(1, SIZE / Math.max(w, h)), rw = Math.floor(w * k), rh = Math.floor(h * k);
     ren.setViewport(0, 0, rw, rh); ren.setScissor(0, 0, rw, rh); ren.clear(); ren.render(scene, cam);
     const x = cv.getContext('2d'); if (o.bg) { x.fillStyle = o.bg; x.fillRect(0, 0, w, h); } else x.clearRect(0, 0, w, h);
@@ -281,9 +265,9 @@ const Motore = (() => {
   function spin(v) {
     v.az = v.az ?? v.ex.az ?? 55; v.el = v.el ?? v.ex.el ?? 12; let p = null; const cv = v.cv;
     if (cv._spin) return; cv._spin = 1; cv.style.touchAction = 'pan-y';
-    cv.addEventListener('pointerdown', (e) => { p = [e.clientX, e.clientY]; try { cv.setPointerCapture(e.pointerId); } catch (_) {} });
+    cv.addEventListener('pointerdown', (e) => { p = [e.clientX, e.clientY]; if (cv._v) cv._v.held = 1; try { cv.setPointerCapture(e.pointerId); } catch (_) {} });
     cv.addEventListener('pointermove', (e) => { const w = cv._v; if (!p || !w) return; w.az -= (e.clientX - p[0]) * .55; w.el = Math.max(-4, Math.min(75, w.el + (e.clientY - p[1]) * .3)); p = [e.clientX, e.clientY]; w.dirty = true; });
-    for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => { p = null; });
+    for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => { p = null; if (cv._v) cv._v.held = 0; });
   }
   function size(cv, cap) {
     const r = cv.getBoundingClientRect(), k = Math.min(devicePixelRatio || 1, cap), w = Math.round(r.width * k), h = Math.round(r.height * k);
@@ -297,11 +281,11 @@ const Motore = (() => {
     for (const v of views) {
       if (!v.cv.isConnected) { drop(v.cv); continue; }
       if (!v.vis || v.cv.offsetParent === null || (big && !v.big)) continue;
-      if (v.on && !(calm.matches && !v.big)) v.t += dt * v.sp;
+      if (v.on && !(calm.matches && !v.big)) v.t += dt * v.sp, v.turn && !v.held && (v.az += dt * v.turn);
       if (!v.big && !v.hero && frame % 3) continue;
       const rs = size(v.cv, v.big || v.hero ? 2 : 1.6);
       if (!v.on && !v.dirty && !rs) continue;
-      v.dirty = false; const S = draw(v.cv, v.ex, v.t, { az: v.az, el: v.el, zoom: v.zoom }) || (v.tick && sample(v.ex, v.t));
+      v.dirty = false; const S = draw(v.cv, v.ex, v.t, { az: v.az, el: v.el, zoom: v.zoom, heat: v.heat, lo: !v.big && !v.hero, glow: v.on ? .5 + .5 * Math.sin(v.t * 4) : .5 }) || (v.tick && sample(v.ex, v.t));
       if (S && v.tick) v.tick(S, v);
     }
   }
@@ -338,5 +322,6 @@ const Motore = (() => {
     }
     by(0x3B); return new Blob([new Uint8Array(out)], { type: 'image/gif' });
   }
-  return { draw, view, drop, sample, solve, pose, mirror, prep, gif, pts, ok: init, BAR, MUS };
+  const POSA = { id: '_posa', m: 's', m1: [], m2: [], k: [[{ p: [0, .925, 0], f: [.14, .08, 0], t: [.3, 0, 1], k: [.25, 0, 1], h: [.4, .93, .04], d: [.25, -1, .1], e: [.6, 0, -1], c: [-2] }, 2.2, ''], [{ p: [0, .925, 0], f: [.14, .08, 0], t: [.3, 0, 1], k: [.25, 0, 1], h: [.405, .945, .04], d: [.25, -1, .1], e: [.6, 0, -1], c: [-4], s: [.006] }, 2.2, '']] };
+  return { pick, POSA, draw, view, drop, sample, solve, pose, mirror, prep, gif, pts, ok: init, BAR, MUS };
 })();
