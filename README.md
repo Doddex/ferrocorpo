@@ -2,10 +2,13 @@
 
 App di allenamento in italiano per chi ha una sbarra, un tappetino e il proprio corpo.
 
-- 79 esercizi animati da un atleta 3D scolpito che si ruota col dito, con i muscoli al lavoro accesi
+- 203 esercizi animati da un atleta 3D scolpito che si ruota col dito, con i muscoli al lavoro accesi
 - Programma su misura da 2 a 6 giorni, con progressione automatica verso le varianti più difficili
 - Allenamento guidato: conteggio, voce, recuperi, registrazione delle ripetizioni reali
-- Otto alberi delle skill: muscle-up, front e back lever, planche, verticale, L-sit, un braccio, pistol
+- 14 programmi guidati da 4 a 8 settimane, dalla prima trazione al muscle-up
+- Generatore: scegli muscoli, minuti, attrezzi e stile (serie, circuito, Tabata, EMOM, AMRAP)
+- 26 allenamenti pronti, schede personali salvate, preferiti, modalità senza sbarra
+- Alberi delle skill: muscle-up, front e back lever, planche, verticale, L-sit, un braccio, pistol
 - Test dei massimali, Tabata, conteggio al tocco, record in diretta, mappa 3D dei muscoli allenati
 - Immagine da condividere dopo ogni allenamento
 - Sfide di 30 giorni, promemoria nel calendario, note personali, peso e vita

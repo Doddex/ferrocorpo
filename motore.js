@@ -251,7 +251,7 @@ const Motore = (() => {
   }
 
   /* ---------- viste attive ---------- */
-  const views = new Set(); let last = 0, frame = 0;
+  const views = new Set(); let last = 0, frame = 0, slow = 0, seen = 0, Q = 1; // Q si abbassa da solo sui telefoni lenti
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const io = new IntersectionObserver((es) => es.forEach((e) => { e.target._v && (e.target._v.vis = e.isIntersecting); }), { rootMargin: '40px' });
   function view(cv, ex, o = {}) {
@@ -277,15 +277,16 @@ const Motore = (() => {
   function loop(now) {
     requestAnimationFrame(loop);
     const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; frame++;
-    const big = [...views].some((v) => v.big && v.cv.offsetParent !== null);
+    const big = [...views].some((v) => v.big && v.cv.offsetParent !== null); const ovs = document.querySelectorAll('.ov'), top = ovs[ovs.length - 1];
+    if (dt > 0 && dt < .1 && [...views].some((v) => (v.big || v.hero) && v.vis)) { seen++; slow += dt > .034 ? 1 : 0; if (seen >= 90) { if (slow > 45 && Q > .5) { Q -= .25; if (ren && Q <= .5) { light.shadow.mapSize.set(1024, 1024); if (light.shadow.map) { light.shadow.map.dispose(); light.shadow.map = null; } } } seen = slow = 0; } }
     for (const v of views) {
       if (!v.cv.isConnected) { drop(v.cv); continue; }
-      if (!v.vis || v.cv.offsetParent === null || (big && !v.big)) continue;
+      if (!v.vis || v.cv.offsetParent === null || (top ? !top.contains(v.cv) : big && !v.big)) continue;
       if (v.on && !(calm.matches && !v.big)) v.t += dt * v.sp, v.turn && !v.held && (v.az += dt * v.turn);
       if (!v.big && !v.hero && frame % 3) continue;
-      const rs = size(v.cv, v.big || v.hero ? 2 : 1.6);
+      const rs = size(v.cv, (v.big || v.hero ? 2 : 1.6) * Q);
       if (!v.on && !v.dirty && !rs) continue;
-      v.dirty = false; const S = draw(v.cv, v.ex, v.t, { az: v.az, el: v.el, zoom: v.zoom, heat: v.heat, lo: !v.big && !v.hero, glow: v.on ? .5 + .5 * Math.sin(v.t * 4) : .5 }) || (v.tick && sample(v.ex, v.t));
+      v.dirty = false; const S = draw(v.cv, v.ex, v.t, { az: v.az, el: v.el, zoom: v.zoom, heat: v.heat, lo: (!v.big && !v.hero) || Q <= .5, glow: v.on ? .5 + .5 * Math.sin(v.t * 4) : .5 }) || (v.tick && sample(v.ex, v.t));
       if (S && v.tick) v.tick(S, v);
     }
   }
