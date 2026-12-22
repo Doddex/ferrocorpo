@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ferrocorpo</title>
+<meta name="claude:search" content="App di allenamento in italiano per sbarra, tappetino e corpo libero. Propone la sessione del giorno, guida serie, ripetizioni e recuperi a voce, e mostra ogni esercizio con un atleta 3D animato che si ruota col dito e con i muscoli accesi. Include oltre 200 esercizi, programmi a settimane, generatore di allenamenti, percorsi di progressione fino a muscle-up e front lever, record e storico. Palestra a casa, calisthenics, workout tracker, scheda trazioni.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Sbarra, tappetino e corpo libero: allenamenti guidati con atleta 3D animato, progressione automatica e record.">
+<meta name="theme-color" content="#0f4c4a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ferrocorpo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icona-192.png"><link rel="apple-touch-icon" href="icona-192.png">
+<link rel="stylesheet" href="stile.css">
+</head>
+<body>
+<header id="top">
+  <a class="logo" href="#oggi" aria-label="Ferrocorpo, vai a oggi"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 6h26M10 6v7l6 6 6-6V6M16 19v8" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><b>Ferrocorpo</b></a>
+  <nav id="nav" aria-label="Sezioni"></nav>
+  <div class="row"><claude-share style="--claude-color:#fff;--claude-background:transparent"></claude-share><button id="btn-imp" class="ico" aria-label="Impostazioni"></button></div>
+</header>
+<main id="main"><section class="stage boot"><h1>Prepariamo la palestra</h1><p>Un istante, sta arrivando l’atleta.</p></section></main>
+<div id="over"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>Per usare Ferrocorpo attiva JavaScript.</noscript>
+<script src="three.min.js"></script>
+<script src="corpo.js"></script>
+<script src="motore.js"></script>
+<script src="esercizi.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
