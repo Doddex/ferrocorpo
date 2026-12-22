@@ -1,0 +1,36 @@
+# Ferrocorpo
+
+App di allenamento in italiano per chi ha una sbarra, un tappetino e il proprio corpo.
+
+- 69 esercizi animati da un atleta 3D che si ruota col dito, con i muscoli al lavoro evidenziati
+- Programma su misura da 2 a 6 giorni, con progressione automatica verso le varianti più difficili
+- Allenamento guidato: conteggio, voce, recuperi, registrazione delle ripetizioni reali
+- Record, diario, muscoli allenati, livelli e traguardi
+- Ogni esercizio si salva come GIF
+- Si installa sul telefono e funziona offline
+
+## Avvio
+
+Sito statico, senza compilazione né dipendenze da installare.
+
+```
+python3 -m http.server 8000
+```
+
+## Netlify
+
+Su Netlify scegli **Add new project**, poi **Import an existing project**, e seleziona questo repository. `netlify.toml` contiene già tutto.
+
+## File
+
+| File | Contenuto |
+| --- | --- |
+| `motore.js` | Atleta 3D, pose, inquadrature, GIF |
+| `esercizi.js` | Catalogo, istruzioni, percorsi di progressione |
+| `app.js` | Schermate, programma, allenamento, dati |
+| `stile.css` | Grafica |
+| `sw.js`, `manifest.webmanifest` | Uso offline e installazione |
+
+I dati restano nel browser del dispositivo. Da Impostazioni si esportano e si importano.
+
+three.js r128 è incluso con licenza MIT. I font Barlow sono inclusi con licenza OFL.
