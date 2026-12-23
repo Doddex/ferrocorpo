@@ -1,0 +1,181 @@
+petto	clavicular part of left pectoralis major	FMA34691
+petto	sternocostal part of left pectoralis major	FMA79980
+petto	abdominal part of left pectoralis major	FMA45875
+dorsali	left latissimus dorsi	FMA13359
+dorsali	left teres major	FMA32552
+trapezio	descending part of left trapezius	FMA33587
+trapezio	transverse part of left trapezius	FMA33585
+trapezio	ascending part of left trapezius	FMA33583
+trapezio	left rhomboid major	FMA13382
+trapezio	left infraspinatus muscle	FMA32548
+trapezio	left teres minor	FMA32554
+trapezio	left supraspinatus	FMA32545
+trapezio	left levator scapulae	FMA32541
+trapezio	left splenius capitis	FMA22729
+spalle	clavicular part of left deltoid	FMA34681
+spalle	acromial part of left deltoid	FMA34683
+spalle	spinal part of left deltoid	FMA34685
+bicipiti	long head of left biceps brachii	FMA37687
+bicipiti	short head of left biceps brachii	FMA37685
+bicipiti	left brachialis	FMA37669
+bicipiti	left coracobrachialis	FMA37666
+tricipiti	long head of left triceps brachii	FMA37700
+tricipiti	lateral head of left triceps brachii	FMA37698
+tricipiti	medial head of left triceps brachii	FMA37696
+tricipiti	left anconeus	FMA37706
+avambracci	left brachioradialis	FMA38487
+avambracci	left extensor carpi radialis longus	FMA38496
+avambracci	left extensor carpi radialis brevis	FMA38499
+avambracci	left extensor digitorum	FMA38502
+avambracci	left extensor digiti minimi	FMA38505
+avambracci	humeral head of left extensor carpi ulnaris	BP44
+avambracci	ulnar head of left extensor carpi ulnaris	BP46
+avambracci	left flexor carpi radialis	FMA38461
+avambracci	left palmaris longus	FMA38464
+avambracci	humeral head of left flexor carpi ulnaris	FMA38618
+avambracci	ulnar head of left flexor carpi ulnaris	FMA38620
+avambracci	humeral head of left pronator teres	FMA38561
+avambracci	humeroulnar head of left flexor digitorum superficialis	FMA38639
+avambracci	radial head of left flexor digitorum superficialis	FMA38641
+avambracci	left flexor digitorum profundus	FMA38480
+avambracci	left flexor pollicis longus	FMA38484
+avambracci	left abductor pollicis longus	FMA38517
+avambracci	left extensor pollicis brevis	FMA38520
+avambracci	left extensor pollicis longus	FMA38523
+avambracci	left extensor indicis	FMA38526
+avambracci	left supinator	FMA38514
+addome	left rectus abdominis	FMA13378
+obliqui	left external oblique	FMA13337
+obliqui	left serratus anterior	FMA13399
+lombari	left iliocostalis lumborum	FMA22741
+lombari	left iliocostalis thoracis	FMA22743
+lombari	left longissimus thoracis	FMA22753
+lombari	left spinalis thoracis	FMA22780
+lombari	left multifidus	FMA22879
+lombari	left quadratus lumborum	FMA22349
+glutei	left gluteus maximus	FMA22329
+glutei	left gluteus medius	FMA22331
+glutei	left tensor fasciae latae	FMA22426
+quadricipiti	left rectus femoris	FMA38929
+quadricipiti	left vastus lateralis	FMA38931
+quadricipiti	left vastus medialis	FMA38933
+quadricipiti	left vastus intermedius	FMA38935
+quadricipiti	left sartorius	FMA22355
+femorali	long head of left biceps femoris	FMA45889
+femorali	short head of left biceps femoris	FMA45892
+femorali	left semitendinosus	FMA22359
+femorali	left semimembranosus	FMA22449
+polpacci	lateral head of left gastrocnemius	FMA45961
+polpacci	medial head of left gastrocnemius	FMA45958
+polpacci	left soleus	FMA22559
+polpacci	left calcaneal tendon	FMA264844
+adduttori	left adductor longus	FMA22457
+adduttori	left adductor magnus	FMA22460
+adduttori	left adductor brevis	FMA22454
+adduttori	left gracilis	FMA43884
+adduttori	left pectineus	FMA22451
+altro	left tibialis anterior	FMA22545
+altro	left extensor digitorum longus	FMA22549
+altro	left extensor hallucis longus	FMA22547
+altro	left fibularis longus	FMA22553
+altro	left fibularis brevis	FMA22555
+altro	left flexor digitorum longus	FMA65017
+altro	left flexor hallucis longus	FMA65015
+altro	left tibialis posterior	FMA65019
+altro	left sternocleidomastoid	FMA13409
+altro	left scalenus medius	FMA13391
+altro	left scalenus anterior	FMA13393
+altro	left scalenus posterior	FMA13389
+altro	left sternohyoid	FMA13347
+altro	left omohyoid	FMA13349
+altro	left psoas major	FMA22343
+altro	left iliacus	FMA22323
+altro	left popliteus	FMA22592
+altro	left semispinalis capitis	FMA22877
+altro	left pectoralis minor	FMA13376
+altro	left subclavius	FMA13411
+tendine	left iliotibial tract	FMA58777
+tendine	linea alba	FMA11336
+tendine	left inguinal ligament	FMA21965
+osso	left clavicle	FMA13323
+osso	left scapula	FMA13396
+osso	left humerus	FMA23131
+osso	left ulna	FMA23468
+osso	left radius	FMA23465
+osso	left femur	FMA24475
+osso	left tibia	FMA24478
+osso	left fibula	FMA24481
+osso	left patella	FMA24487
+osso	manubrium	FMA7486
+osso	body of sternum	FMA7487
+osso	xiphoid process	FMA7488
+osso	sacrum	FMA16202
+osso	left hip bone	FMA16587
+osso	left calcaneus	FMA24498
+osso	left talus	FMA24483
+osso	axis	FMA12520
+osso	atlas	FMA12519
+osso	thyroid cartilage	FMA55099
+osso	trachea	FMA7394
+osso	ninth thoracic vertebra	FMA10014
+osso	tenth thoracic vertebra	FMA10037
+osso	eleventh thoracic vertebra	FMA10059
+osso	twelfth thoracic vertebra	FMA10081
+osso	intervertebral disk of first thoracic vertebra	FMA10458
+osso	third cervical vertebra	FMA12521
+osso	fourth cervical vertebra	FMA12522
+osso	fifth cervical vertebra	FMA12523
+osso	sixth cervical vertebra	FMA12524
+osso	seventh cervical vertebra	FMA12525
+osso	first lumbar vertebra	FMA13072
+osso	second lumbar vertebra	FMA13073
+osso	third lumbar vertebra	FMA13074
+osso	fourth lumbar vertebra	FMA13075
+osso	fifth lumbar vertebra	FMA13076
+osso	intervertebral disk of second thoracic vertebra	FMA13495
+osso	intervertebral disk of third thoracic vertebra	FMA13500
+osso	intervertebral disk of fourth thoracic vertebra	FMA13501
+osso	intervertebral disk of fifth thoracic vertebra	FMA13502
+osso	intervertebral disk of sixth thoracic vertebra	FMA13503
+osso	intervertebral disk of seventh thoracic vertebra	FMA13504
+osso	intervertebral disk of eighth thoracic vertebra	FMA13505
+osso	intervertebral disk of ninth thoracic vertebra	FMA13506
+osso	intervertebral disk of tenth thoracic vertebra	FMA13507
+osso	intervertebral disk of eleventh thoracic vertebra	FMA13508
+osso	intervertebral disk of twelfth thoracic vertebra	FMA13509
+osso	intervertebral disk of third cervical vertebra	FMA13896
+osso	intervertebral disk of fourth cervical vertebra	FMA13897
+osso	intervertebral disk of fifth cervical vertebra	FMA13898
+osso	intervertebral disk of sixth cervical vertebra	FMA13899
+osso	intervertebral disk of seventh cervical vertebra	FMA13900
+osso	intervertebral disk of first lumbar vertebra	FMA16033
+osso	intervertebral disk of second lumbar vertebra	FMA16034
+osso	intervertebral disk of third lumbar vertebra	FMA16035
+osso	intervertebral disk of fourth lumbar vertebra	FMA16036
+osso	intervertebral disk of fifth lumbar vertebra	FMA16037
+osso	right hip bone	FMA16586
+osso	left hip bone	FMA16587
+osso	right parahippocampal gyrus	FMA72705
+osso	left parahippocampal gyrus	FMA72706
+osso	right hippocampus	FMA72713
+osso	left hippocampus	FMA72714
+osso	left first rib	FMA7987
+osso	left second rib	FMA8012
+osso	left third rib	FMA8039
+osso	left fifth rib	FMA8093
+osso	left fourth rib	FMA8148
+osso	left sixth rib	FMA8202
+osso	left seventh rib	FMA8256
+osso	left eighth rib	FMA8310
+osso	left ninth rib	FMA8391
+osso	left tenth rib	FMA8472
+osso	left eleventh rib	FMA8532
+osso	left twelfth rib	FMA8534
+osso	first thoracic vertebra	FMA9165
+osso	second thoracic vertebra	FMA9187
+osso	third thoracic vertebra	FMA9209
+osso	fourth thoracic vertebra	FMA9248
+osso	fifth thoracic vertebra	FMA9922
+osso	sixth thoracic vertebra	FMA9945
+osso	seventh thoracic vertebra	FMA9968
+osso	eighth thoracic vertebra	FMA9991

@@ -87,70 +87,145 @@ const Motore = (() => {
       const a = ik(S, W0, LEN.ua, LEN.fa, V(q['e' + s]).normalize());
       const Hp = V([.095 * g, 0, 0]).applyQuaternion(R.qp).add(P);
       const wa = worst; const b = ik(Hp, V(q['f' + s]), LEN.th, LEN.sh, V(q['k' + s]).normalize());
-      R[s] = { S, E: a.J, W: a.W, ep: a.v, hd: V(q['d' + s]).normalize(), Hp, K: b.J, F: b.W, kp: b.v, td: V(q['t' + s]).normalize(), armErr: wa };
+      R[s] = { S, W0, E: a.J, W: a.W, ep: a.v, hd: V(q['d' + s]).normalize(), Hp, K: b.J, F: b.W, kp: b.v, td: V(q['t' + s]).normalize(), armErr: wa };
     }
     R.worst = worst;
     return R;
   }
 
-  /* ---------- modello scolpito (dati in corpo.js) ---------- */
+  /* ---------- atleta anatomico (dati in corpo.js, solo metà sinistra: la destra si specchia) ---------- */
   const lin = (h) => new T.Color(h).convertSRGBToLinear();
   const MUS = ['petto', 'dorsali', 'trapezio', 'spalle', 'bicipiti', 'tricipiti', 'avambracci', 'addome', 'obliqui', 'lombari', 'glutei', 'quadricipiti', 'femorali', 'polpacci', 'adduttori'];
-  const REST = { p: [0, 1, 0], h: [.648, 1.44, .207], e: [.3, 0, -1], d: [.6, 0, .8], f: [.177, .231, .172], k: [.05, .2, 1], t: [.1, 0, 1] };
-  const G = {}, U = { uH: { value: new Float32Array(15) }, uG: { value: 0 } };
-  let scene, cam, ren, light, barG, matG, ground, disc, bones, inv, rest, failed = false;
+  const G = { m: {} }, U = { uH: { value: new Float32Array(18) }, uG: { value: 0 }, uAna: { value: 0 }, uWin: { value: 1 } };
+  let foco = null, scene, cam, ren, light, barG, matG, ground, disc, bones, inv, failed = false, mode = 'pelle';
   const SIZE = 1200;
 
-  /* ossa: posizione e orientamento di ogni segmento, più quattro ossa ausiliarie che assorbono la torsione */
+  const quatOf = (x, y, z) => new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z));
   const basis = (pos, down, front) => {
     const y = down.clone().normalize().negate(); let z = front.clone().addScaledVector(y, -front.dot(y));
     if (z.lengthSq() < 1e-5) { z = Z.clone().addScaledVector(y, -Z.dot(y)); if (z.lengthSq() < 1e-5) z = X.clone(); }
-    z.normalize(); return { p: pos, q: new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(y.clone().cross(z), y, z)) };
+    z.normalize(); return { p: pos, q: quatOf(y.clone().cross(z), y, z) };
   };
-  const sub = (a, b) => a.clone().sub(b);
+  const sub = (a, b) => a.clone().sub(b), QI = new T.Quaternion();
+  /* sistemi di riferimento a riposo, dallo stesso file del modello */
+  const rest = {}; for (const n of CORPO.ossa) { const m = new T.Matrix4().fromArray(CORPO.riposo[n]), p = V([0, 0, 0]), q = new T.Quaternion(), s = V([0, 0, 0]); m.decompose(p, q, s); rest[n] = { p, q }; }
+  const relOf = (par, ch) => rest[par].q.clone().invert().multiply(rest[ch].q), DN = V([0, -1, 0]);
+  const REL = {}; for (const s of ['l', 'r']) { REL['ua' + s] = relOf('chest', 'ua' + s); REL['th' + s] = relOf('pelvis', 'th' + s); REL['fa' + s] = relOf('ua' + s, 'fa' + s); REL['sh' + s] = relOf('th' + s, 'sh' + s); REL['ha' + s] = relOf('fa' + s, 'ha' + s); REL['cl' + s] = sub(rest['ual'].p, rest['cll'].p).multiply(V([s === 'l' ? 1 : -1, 1, 1])).normalize(); }
+  /* rotazione da riposo a posa scomposta in piega (swing) e torsione (twist) attorno all'asse dell'osso */
+  function parti(par, ch, rel0) {
+    const a = par.clone().invert().multiply(ch), sw = new T.Quaternion().setFromUnitVectors(DN.clone().applyQuaternion(rel0), DN.clone().applyQuaternion(a)), tw = sw.clone().invert().multiply(a).multiply(rel0.clone().invert());
+    if (tw.w < 0) tw.set(-tw.x, -tw.y, -tw.z, -tw.w); return { sw, tw, rel0, par };
+  }
+  const mezzo = (k, a, b) => k.par.clone().multiply(QI.clone().slerp(k.sw, a)).multiply(QI.clone().slerp(k.tw, b)).multiply(k.rel0);
+  function plant(L) { // piede in punta: l'avampiede resta appoggiato e le dita si piegano
+    const td = L.td.clone(), h = L.F.y, pitch = Math.asin(Math.max(-1, Math.min(1, -td.y))); let bend = 0;
+    if (pitch > .22 && h > .06 && h < .235) {
+      const tip = h - .205 * Math.sin(pitch) - .06 * Math.cos(pitch);
+      if (tip < .045 && tip > -.09) {
+        let best = pitch, e = 9; for (let a = .05; a < 1.32; a += .02) { const d = Math.abs(h - .146 * Math.sin(a) - .078 * Math.cos(a)); if (d < e) { e = d; best = a; } }
+        const f = V([td.x, 0, td.z]); if (f.lengthSq() < 1e-4) f.set(L.kp.x, 0, L.kp.z); f.normalize(); td.copy(f.multiplyScalar(Math.cos(best))).add(V([0, -Math.sin(best), 0])); bend = Math.min(1.25, best);
+      }
+    }
+    return { td, bend };
+  }
   function frames(R, ex) {
-    const o = { pelvis: { p: R.P, q: R.qp }, abd: { p: R.A, q: R.qa }, chest: { p: R.C, q: R.qc }, head: { p: R.H, q: R.qh } };
+    const o = { pelvis: { p: R.P, q: R.qp }, abd: { p: R.A, q: R.qa }, chest: { p: R.C, q: R.qc } };
+    const qn = R.qc.clone().slerp(R.qh, .5); o.nek = { p: R.H, q: qn }; o.head = { p: R.H.clone().add(V([0, .1, .03]).applyQuaternion(qn)), q: R.qh };
     for (const s of ['l', 'r']) {
-      const L = R[s]; o['ua' + s] = basis(L.S, sub(L.E, L.S), L.ep.clone().negate()); o['fa' + s] = basis(L.E, sub(L.W, L.E), L.ep.clone().negate());
-      o['th' + s] = basis(L.Hp, sub(L.K, L.Hp), L.kp); o['sh' + s] = basis(L.K, sub(L.F, L.K), L.kp);
-      const hd = L.hd; o['ha' + s] = basis(L.W, hd, ex && ex.b ? V([0, 0, ex.sup ? -1 : 1]) : Math.abs(hd.y) < .75 ? V([0, -1, 0]) : V([s === 'l' ? -1 : 1, 0, 0]));
-      const z = L.td.clone(), hint = sub(L.K, L.F).normalize().addScaledVector(L.kp, .3), y = hint.addScaledVector(z, -hint.dot(z)).normalize();
-      o['ft' + s] = { p: L.F, q: new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(y.clone().cross(z), y, z)) };
-      half(o, 'dl' + s, 'ua' + s, R.qc); half(o, 'hp' + s, 'th' + s, R.qp);
+      const L = R[s], g = s === 'l' ? 1 : -1, hd = L.hd, ha = basis(L.W, hd, ex && ex.b ? V([0, 0, ex.sup ? -1 : 1]) : Math.abs(hd.y) < .75 ? V([0, -1, 0]) : V([-g, 0, 0]));
+      if (ex && ex.b) ha.p = L.W0.clone().add(V([0, .03, -.03]).applyQuaternion(ha.q)); // la sbarra sta nel palmo
+      const W = ha.p, ua = o['ua' + s] = basis(L.S, sub(L.E, L.S), L.ep.clone().negate()), fa = o['fa' + s] = basis(L.E, sub(W, L.E), L.ep.clone().negate()); o['ha' + s] = ha;
+      const th = o['th' + s] = basis(L.Hp, sub(L.K, L.Hp), L.kp), sh = o['sh' + s] = basis(L.K, sub(L.F, L.K), L.kp);
+      const sc = V([.025 * g, .255, .03]), cl = L.S.clone().sub(R.C).applyQuaternion(R.qc.clone().invert()).sub(sc).normalize();
+      o['cl' + s] = { p: sc.clone().applyQuaternion(R.qc).add(R.C), q: R.qc.clone().multiply(new T.Quaternion().setFromUnitVectors(REL['cl' + s], cl)) };
+      let k = parti(R.qc, ua.q, REL['ua' + s]); o['dl' + s] = { p: L.S, q: mezzo(k, 1, .5) }; o['dh' + s] = { p: L.S, q: mezzo(k, .5, .25) };
+      k = parti(R.qp, th.q, REL['th' + s]); o['hp' + s] = { p: L.Hp, q: mezzo(k, 1, .5) }; o['gh' + s] = { p: L.Hp, q: mezzo(k, .5, .25) };
+      k = parti(ua.q, fa.q, REL['fa' + s]); o['el' + s] = { p: L.E, q: mezzo(k, .5, .5) };
+      k = parti(th.q, sh.q, REL['sh' + s]); o['kn' + s] = { p: L.K, q: mezzo(k, .5, .5) };
+      // la torsione della mano si distribuisce lungo l'avambraccio
+      const d = fa.q.clone().invert().multiply(ha.q).multiply(REL['ha' + s].clone().invert()), tw = new T.Quaternion(0, d.y, 0, d.w); if (tw.lengthSq() < 1e-6) tw.set(0, 0, 0, 1); tw.normalize(); if (tw.w < 0) tw.set(0, -tw.y, 0, -tw.w);
+      const fq = fa.q.clone().multiply(QI.clone().slerp(tw, .72)); o['fd' + s] = { p: W, q: fq };
+      const a = fq.clone().multiply(REL['ha' + s]); o['wr' + s] = { p: W, q: a.slerp(ha.q, .5) };
+      const pl = plant(L), z = pl.td, hint = sub(L.K, L.F).normalize().addScaledVector(L.kp, .3), y = hint.addScaledVector(z, -hint.dot(z)).normalize(), ft = o['ft' + s] = { p: L.F, q: quatOf(y.clone().cross(z), y, z) };
+      o['to' + s] = { p: BALL[s].clone().applyQuaternion(ft.q).add(L.F), q: ft.q.clone().multiply(rot(X, -pl.bend / D)) };
     }
     return o;
   }
-  function half(o, n, u, par) { // segue la direzione dell'arto ma solo metà della rotazione sul suo asse
-    const pi = par.clone().invert(), a = pi.clone().multiply(o[u].q); if (!rest) { o[n] = { p: o[u].p, q: o[u].q.clone(), loc: a }; return; }
-    const u0 = rest[n].loc, dn = V([0, -1, 0]), sw = new T.Quaternion().setFromUnitVectors(dn.clone().applyQuaternion(u0), dn.clone().applyQuaternion(a)), tw = sw.clone().invert().multiply(a).multiply(u0.clone().invert());
-    if (tw.w < 0) tw.set(-tw.x, -tw.y, -tw.z, -tw.w);
-    o[n] = { p: o[u].p, q: par.clone().multiply(sw).multiply(new T.Quaternion().slerp(tw, .5)).multiply(u0) };
-  }
-  const BONES = ['pelvis', 'abd', 'chest', 'head', 'dll', 'ual', 'fal', 'dlr', 'uar', 'far', 'hpl', 'thl', 'shl', 'hpr', 'thr', 'shr'], ONE = V([1, 1, 1]);
+  const BONES = CORPO.ossa, ONE = V([1, 1, 1]), BALL = {};
+  for (const s of ['l', 'r']) BALL[s] = sub(rest['to' + s].p, rest['ft' + s].p).applyQuaternion(rest['ft' + s].q.clone().invert());
   const bytes = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
-  function geo(n) {
-    const c = CORPO[n], g = new T.BufferGeometry(), q = new Uint16Array(bytes(c.p).buffer), p = new Float32Array(q.length); for (let i = 0; i < q.length; i++) p[i] = q[i] / 65535 * c.s + c.lo[i % 3];
-    g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(new Int8Array(bytes(c.m).buffer), 3, true)); g.setIndex(new T.BufferAttribute(new Uint16Array(bytes(c.i).buffer), 1));
-    if (c.w) { const w = new T.InterleavedBuffer(bytes(c.w), 8); g.setAttribute('skinIndex', new T.InterleavedBufferAttribute(w, 4, 0)); g.setAttribute('skinWeight', new T.InterleavedBufferAttribute(w, 4, 4, true)); }
-    if (c.u) g.setAttribute('aMus', new T.BufferAttribute(bytes(c.u), 4));
+  const MIR = BONES.map((n) => (n.length < 5 || n === 'x') && /[lr]$/.test(n) && n !== 'pel' ? BONES.indexOf(n.slice(0, -1) + (n.endsWith('l') ? 'r' : 'l')) : BONES.indexOf(n)).map((v, i) => (v < 0 ? i : v));
+  function geo(nn) { // unisce più pezzi e li specchia; restituisce anche gli intervalli per gruppo muscolare
+    nn = [].concat(nn); let nv = 0, nt = 0; for (const n of nn) { nv += CORPO.m[n].n; nt += CORPO.m[n].t; }
+    const p = new Float32Array(nv * 6), m = new Int8Array(nv * 6), si = new Uint8Array(nv * 8), sw = new Uint8Array(nv * 8), u = new Uint8Array(nv * 8), c = new Uint8Array(nv * 8).fill(255), ix = new Uint32Array(nt * 6); let v0 = 0, t0 = 0;
+    for (const n of nn) {
+      const d = CORPO.m[n], q = new Uint16Array(bytes(d.p).buffer), nm = new Int8Array(bytes(d.m).buffer), w = bytes(d.w), uu = bytes(d.u), cc = d.c && bytes(d.c), ii = new Uint16Array(bytes(d.i).buffer);
+      for (let i = 0; i < d.n; i++) for (let h = 0; h < 2; h++) {
+        const k = v0 + i + h * nv, sg = h ? -1 : 1; for (let j = 0; j < 3; j++) { p[k * 3 + j] = (q[i * 3 + j] / 65535 * d.s + d.lo[j]) * (j ? 1 : sg); m[k * 3 + j] = nm[i * 3 + j] * (j ? 1 : sg); } if (Math.abs(p[k * 3]) < 2e-5) p[k * 3] = 0;
+        for (let j = 0; j < 4; j++) { si[k * 4 + j] = h ? MIR[w[i * 8 + j]] : w[i * 8 + j]; sw[k * 4 + j] = w[i * 8 + 4 + j]; u[k * 4 + j] = uu[i * 4 + j]; if (cc) c[k * 4 + j] = cc[i * 4 + j]; }
+      }
+      for (let i = 0; i < d.t; i++) { const a = ii[i * 3] + v0, b = ii[i * 3 + 1] + v0, e = ii[i * 3 + 2] + v0; ix.set([a, b, e, a + nv, e + nv, b + nv], (t0 + i) * 6); }
+      v0 += d.n; t0 += d.t;
+    }
+    const g = new T.BufferGeometry(), at = (n, a, s, z) => g.setAttribute(n, new T.BufferAttribute(a, s, z));
+    at('position', p, 3); at('normal', m, 3, true); at('skinIndex', si, 4); at('skinWeight', sw, 4, true); at('aMus', u, 4); at('aCol', c, 4, true); g.setIndex(new T.BufferAttribute(ix, 1));
     return g;
   }
-  function material(col, o = {}) {
-    const m = new T.MeshStandardMaterial({ color: lin(col), roughness: o.r ?? .56, metalness: 0, skinning: !!o.skin });
+  /* materiali: pelle, tessuto e muscolo condividono luci e calore */
+  const NOISE = `float h31(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+    float vno(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
+    vec3 caldo(float h){return mix(vec3(1.,.29,.05),vec3(.95,.045,.02),smoothstep(.55,.9,h));}\n`;
+  const v3 = (v) => `vec3(${v.toArray().map((x) => x.toFixed(5)).join(', ')})`;
+  function material(tipo, col, r) {
+    const m = new T.MeshStandardMaterial({ color: lin(col), roughness: r, metalness: 0, skinning: true });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, U, { uRim: { value: o.rim ?? .5 } });
-      if (o.mus) {
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMus; uniform float uH[15]; varying float vHeat;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeat = max(uH[int(aMus.x + .5)] * aMus.z, uH[int(aMus.y + .5)] * aMus.w) / 255.;');
-        s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-          float hh = clamp(vHeat, 0., 1.); vec3 warm = vec3(1., .30, .16), hot = vec3(1., .035, .008);
-          vec3 hc = mix(warm, hot, smoothstep(.45, .95, hh)); diffuseColor.rgb = mix(diffuseColor.rgb, hc, smoothstep(.04, .42, hh) * mix(.62, .97, smoothstep(.4, .95, hh)));`)
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += hc * smoothstep(.1, 1., hh) * (.10 + .34 * uG);');
-        s.fragmentShader = 'varying float vHeat; uniform float uG;\n' + s.fragmentShader;
-      }
-      s.fragmentShader = 'uniform float uRim;\n' + s.fragmentShader.replace('#include <tonemapping_fragment>', `float fr = pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 3.2);
-        gl_FragColor.rgb += vec3(.36, .92, .82) * fr * uRim * (.45 + .55 * normal.y);\n#include <tonemapping_fragment>`);
+      Object.assign(s.uniforms, U);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMus; attribute vec4 aCol; uniform float uH[18]; varying float vHeat; varying float vKeep; varying vec4 vCol; varying vec3 vRest; varying vec3 vMu; varying float vG;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vCol = aCol;' + (tipo === 'muscolo' ? 'int gi = int(aMus.x + .5); vG = aMus.x; vHeat = uH[gi]; vMu = vec3(aMus.y, aMus.z / 255., aMus.w / 255.); vKeep = gi == 17 ? 2. : gi >= 15 ? 1. : 0.;'
+          : 'float kb = step(31.5, aMus.x); vKeep = kb; vHeat = min(1., (uH[int(aMus.x - 32. * kb + .5)] * aMus.z + uH[int(aMus.y + .5)] * aMus.w) / 255.); vMu = vec3(0.); vG = 0.;'));
+      if (tipo === 'muscolo') s.vertexShader = s.vertexShader.replace('varying float vHeat;', 'uniform float uAna; varying float vHeat;').replace('#include <project_vertex>', '#include <project_vertex>\nif (uAna < .5 && vHeat < .05) { float vz = mvPosition.z - .045; gl_Position.z = (projectionMatrix[2][2] * vz + projectionMatrix[3][2]) / -vz * gl_Position.w; }\nif ((vG == 1. || vG == 2.) && vHeat < .05 && uH[9] > .05) gl_Position = vec4(2., 2., 2., 1.);'); // i muscoli a riposo restano sotto la pelle
+      let f = s.fragmentShader;
+      if (tipo === 'muscolo') f = f.replace('#include <color_fragment>', `
+          float osso = step(1.5, vKeep), att = smoothstep(.02, .3, vHeat);
+          if (uAna < .5 && vHeat < .05 && (vG < 2.5 || vMu.z < .01)) discard;
+          float fi = vMu.x, n1 = vno(vec3(fi * .55, vRest.y * 9., 3.)), n2 = vno(vec3(fi * 1.7, vRest.y * 14. + vRest.x * 9., 7.)), st = n1 * .6 + n2 * .4;
+          vec3 carne = mix(vec3(.30, .035, .028), vec3(.56, .105, .075), st), bianco = vec3(.80, .70, .58) * (.86 + .2 * n2);
+          vec3 base = mix(carne, bianco, clamp(vMu.y, 0., 1.)); base = mix(base, bianco * vec3(1.02, 1.02, .98), step(15.5, vKeep * 15.6) * osso);
+          vec3 acc = caldo(vHeat) * mix(.62, 1.12, st); base = mix(base, mix(acc, bianco * vec3(1.05, .82, .66), clamp(vMu.y, 0., 1.) * .75), att);
+          base *= mix(uAna > .5 ? .92 : .7, 1., att);
+          diffuseColor.rgb = base * mix(.28, 1., vMu.z);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(.36 + .22 * n2, .5, vMu.y);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nfloat bu = (st - .5) * (1. - vMu.y * .7) * (1. - osso); normal = normalize(normal + bu * .34 * normalize(cross(normal, vec3(.3, 1., .2))));')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += caldo(vHeat) * att * (.05 + .16 * uG) * smoothstep(.5, .95, vHeat) * (.6 + .4 * st);');
+      else f = f.replace('#include <color_fragment>', `
+          vec3 R = vec3(abs(vRest.x), vRest.yz);
+          ${tipo === 'pelle' ? 'if (uAna > .5 && !(R.y > 1.606 - .2 * clamp(R.z - .02, -.1, .14) || (R.x > .3 && dot(R - PO, AV) > -.008) || R.y < .162)) discard;'
+            : 'if (uAna > .5 && !(R.y < 1.018 && R.y > .9 && R.x < (R.z > 0. ? .034 : .02) + max(0., R.y - .93) * (R.z > 0. ? .95 : 1.3))) discard;'}
+          float fin = smoothstep(.06, .24, vHeat) * (1. - uAna); float bordo = fin * (1. - smoothstep(.26, .36, vHeat));
+          if (uWin > .5 && vHeat > .27 && uAna < .5) discard;
+          ${tipo === 'pelle' ? `vec3 tin = vCol.rgb * 1.275; float pelo = 1. - smoothstep(.3, .62, max(tin.r, max(tin.g, tin.b)) + .3 * (vno(vRest * vec3(700., 260., 420.)) - .5)); float n1 = vno(vRest * 420.), n2 = vno(vRest * 38.);
+          vec3 b = diffuseColor.rgb * tin * (.93 + .1 * n2) * (.97 + .06 * n1); float cil = 0.; if (R.y > 1.55) {
+            float lab = smoothstep(1., .72, pow(R.x / .0235, 2.) + pow((R.y - 1.6185 - .0012 * cos(R.x * 260.)) / .0072, 2.)) * step(.13, R.z); b = mix(b, b * vec3(.92, .55, .52), lab * .8);
+            float bar = smoothstep(1.648, 1.63, R.y + .25 * max(0., R.x - .035)) * smoothstep(1.555, 1.575, R.y) * smoothstep(.04, .085, R.z + .5 * (1.62 - R.y)) * (1. - lab); b = mix(b, b * vec3(.62, .60, .60), bar * (.34 + .3 * vno(vRest * 1500.)));
+            float sx = (R.x - .011) / .043, sy = R.y - (1.7088 + .0052 * sin(clamp(sx, 0., 1.) * 2.4) - .002 * sx), sp = mix(.0062, .003, clamp(sx, 0., 1.)); float ds = vno(vec3(vRest.x * 420. + vRest.y * 700., vRest.y * 260., 3.));
+            float sop = smoothstep(1., .45, abs(sy) / sp +   .4 * ds) * smoothstep(-.02, .1, sx) * smoothstep(1.05, .85, sx) * step(.09, R.z); b = mix(b, vec3(.05, .028, .018), sop * .93);
+            vec2 oc = vec2((R.x - OX.x) / .0168, (R.y - OX.y) / .0092); float od = length(oc); cil = smoothstep(1.22, 1.02, od) * step(OX.z, R.z) * smoothstep(-.35, .3, oc.y); b = mix(b, vec3(.06, .035, .025), cil * .75); }
+          float ciocca = vno(vec3(vRest.x * 520., vRest.y * 130., vRest.z * 230.)); b = mix(b, mix(vec3(.022, .012, .008), vec3(.085, .05, .032), ciocca), pelo);`
+            : `vec3 tin = mix(vec3(1.), vec3(38., 3.1, 1.2), smoothstep(1.0405, 1.0415, R.y)); float n1 = .5 + .5 * sin(vRest.x * 1900.) * sin(vRest.y * 1900.); float pelo = 0.; vec3 b = diffuseColor.rgb * tin * (.88 + .16 * n1);`}
+          float ao = mix(.34, 1., pow(vCol.a, .8)); b *= mix(vec3(ao), vec3(1.), vec3(.22, .05, .0) * (1. - ao));
+          if (!gl_FrontFacing) { b = vec3(.13, .022, .016); fin = 0.; bordo *= .3; }
+          diffuseColor.rgb = mix(b, caldo(vHeat) * (uWin > .5 ? .5 : .9), uWin > .5 ? bordo : smoothstep(.05, .5, vHeat) * .85);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = ${tipo === 'pelle' ? 'mix(roughness * (.86 + .3 * n1), .8, pelo)' : '.92'};`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += caldo(vHeat) * (uWin > .5 ? bordo * .5 : smoothstep(.1, 1., vHeat) * (.08 + .2 * uG));');
+      s.fragmentShader = 'varying float vHeat; varying float vKeep; varying vec4 vCol; varying vec3 vRest; varying vec3 vMu; varying float vG; uniform float uG, uAna, uWin;\n' + `#define PO ${v3(rest.fdl.p)}\n#define AV ${v3(sub(rest.fdl.p, rest.fal.p).normalize())}\n#define OX ${v3(V(CORPO.occhio))}\n` + NOISE + f.replace('#include <tonemapping_fragment>', `vec3 vv = normalize(vViewPosition); float nv = clamp(dot(vv, normal), 0., 1.), fr = pow(1. - nv, 3.4);
+        gl_FragColor.rgb += ${tipo === 'pelle' ? 'vec3(.5, .13, .07) * pow(1. - nv, 1.8) * .16 * (1. - pelo) +' : ''} vec3(.36, .92, .82) * fr * ${tipo === 'muscolo' ? '1.' : 'vCol.a * vCol.a'} * ${tipo === 'muscolo' ? '.2' : tipo === 'pelle' ? '.34 * (1. - pelo * .8)' : '.34'} * (.45 + .55 * normal.y);\n#include <tonemapping_fragment>`);
     };
-    m.customProgramCacheKey = () => 'f' + (o.mus ? 1 : 0) + (o.skin ? 1 : 0); return m;
+    m.side = T.DoubleSide; m.shadowSide = T.FrontSide; m.customProgramCacheKey = () => 'a' + tipo; return m;
+  }
+  function occhio() { // iride e pupilla dipinte su una sfera
+    const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#d5cbc2'; x.fillRect(0, 0, 256, 128);
+    const cx = 64, cy = 64, rg = x.createRadialGradient(cx, cy, 2, cx, cy, 21); rg.addColorStop(0, '#0a0705'); rg.addColorStop(.4, '#0a0705'); rg.addColorStop(.46, '#6b4426'); rg.addColorStop(.8, '#4a2c18'); rg.addColorStop(1, '#1d120c'); x.fillStyle = rg; x.beginPath(); x.arc(cx, cy, 21, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(cx - 6, cy - 7, 3, 0, 7); x.fill();
+    const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; return new T.MeshStandardMaterial({ map: t, roughness: .12 });
   }
 
   function init() {
@@ -159,29 +234,19 @@ const Motore = (() => {
     ren.setSize(SIZE, SIZE, false); ren.setScissorTest(true); ren.setClearColor(0, 0); ren.outputEncoding = T.sRGBEncoding;
     ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
     scene = new T.Scene(); cam = new T.PerspectiveCamera(28, 1, .1, 40);
-    scene.add(new T.HemisphereLight(0xeafffa, 0x24504a, .46));
-    light = new T.DirectionalLight(0xfff0dd, .9); light.castShadow = true;
-    light.shadow.mapSize.set(2048, 2048); light.shadow.radius = 4; light.shadow.bias = -.0004; light.shadow.normalBias = .016;
+    scene.add(new T.HemisphereLight(0xeafffa, 0x3a4a44, .5));
+    light = new T.DirectionalLight(0xfff0dd, 1.02); light.castShadow = true;
+    light.shadow.mapSize.set(2048, 2048); light.shadow.radius = 4; light.shadow.bias = -.0004; light.shadow.normalBias = .02;
     Object.assign(light.shadow.camera, { left: -1.8, right: 1.8, top: 1.8, bottom: -1.8, near: .5, far: 9 }); scene.add(light, light.target);
-    G.rim = new T.DirectionalLight(0x8ff5e4, .75); scene.add(G.rim, G.rim.target); G.fill = new T.DirectionalLight(0xffc9b0, .16); scene.add(G.fill, G.fill.target);
+    G.rim = new T.DirectionalLight(0x8ff5e4, .7); scene.add(G.rim, G.rim.target); G.fill = new T.DirectionalLight(0xffc9b0, .22); scene.add(G.fill, G.fill.target);
 
-    const rf = frames(solve(pose(REST))); rest = rf; const m4 = (f) => new T.Matrix4().compose(f.p, f.q, ONE);
-    bones = BONES.map(() => { const b = new T.Bone(); b.matrixAutoUpdate = false; return b; }); inv = BONES.map((n) => m4(rf[n]).invert());
-    const sk = new T.Skeleton(bones, inv), I4 = new T.Matrix4(), skin = material(0xd8ae8a, { skin: 1, mus: 1, r: .5 }), cloth = material(0x12302f, { skin: 1, mus: 1, r: .86, rim: .7 });
+    const m4 = (f) => new T.Matrix4().compose(f.p, f.q, ONE);
+    bones = BONES.map(() => { const b = new T.Bone(); b.matrixAutoUpdate = false; return b; }); inv = BONES.map((n) => m4(rest[n]).invert());
+    const sk = new T.Skeleton(bones, inv), I4 = new T.Matrix4(), skin = material('pelle', 0xc98f6c, .52), cloth = material('stoffa', 0x14181d, .92); G.flesh = material('muscolo', 0xffffff, .45);
     const sm = (n, m) => { const o = new T.SkinnedMesh(geo(n), m); o.bind(sk, I4); o.frustumCulled = false; o.castShadow = o.receiveShadow = true; scene.add(o); return o; };
-    G.hi = [sm('body', skin), sm('short', cloth)]; G.lo = [sm('bodyLo', skin), sm('shortLo', cloth)];
-    const flesh = material(0xd8ae8a, { r: .5 }), dark = material(0x261d1a, { r: .78, rim: .35 }), white = material(0xf7faf8, { r: .5 }), coral = material(0xff4d24, { r: .55 }), eye = new T.MeshStandardMaterial({ color: lin(0x14201f), roughness: .15 });
-    const rig = (n) => { const g = new T.Group(); g.matrixAutoUpdate = false; scene.add(g); return (G[n] = g); }, add = (g, ge, m) => { const o = new T.Mesh(ge, m); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
-    const sph = new T.SphereGeometry(1, 20, 14), ball = (g, m, x, y, z, a, b, c, rz) => { const o = add(g, sph, m); o.position.set(x, y, z); o.scale.set(a, b, c); o.rotation.z = (rz || 0) * D; return o; };
-    let g = rig('head'); add(g, geo('head'), flesh); add(g, geo('hair'), dark);
-    for (const s of [1, -1]) { ball(g, white, .0272 * s, .0985, .0725, .0125, .0088, .0125); ball(g, eye, .0268 * s, .0985, .0795, .0066, .0072, .0066); ball(g, dark, .029 * s, .1165, .0872, .0165, .0034, .006, -7 * s); }
-    const band = new T.CylinderGeometry(1, 1, 1, 28), sho = geo('shoe'), sol = geo('sole');
-    for (const s of ['l', 'r']) {
-      g = rig('ha' + s); G['open' + s] = add(g, geo('open' + s), flesh); G['fist' + s] = add(g, geo('fist' + s), flesh);
-      g = rig('fa' + s); const b = add(g, band, coral); b.scale.set(.0305, .046, .0285); b.position.y = -.236;
-      g = rig('ft' + s); add(g, sho, white); add(g, sol, coral);
-      g = rig('sh' + s); const k = add(g, band, dark); k.scale.set(.0365, .075, .0365); k.position.y = -.405;
-    }
+    G.mk = { hi: () => sm('corpo', skin), aperta: () => sm('aperta', skin), pugno: () => sm('pugno', skin), lo: () => sm('corpoS', skin), apertaS: () => sm('apertaS', skin), pugnoS: () => sm('pugnoS', skin), panta: () => sm('panta', cloth), mus: () => { const o = sm('muscoli', G.flesh); o.receiveShadow = true; return o; } };
+    const coral = new T.MeshStandardMaterial({ color: lin(0xff4d24), roughness: .55 }); G.occhi = new T.Group(); G.occhi.matrixAutoUpdate = false; scene.add(G.occhi); const om = occhio(), sf = new T.SphereGeometry(CORPO.raggio, 24, 16);
+    for (const s of [1, -1]) { const o = new T.Mesh(sf, om); o.position.set(CORPO.occhio[0] * s, CORPO.occhio[1] - rest.head.p.y, CORPO.occhio[2] - rest.head.p.z); o.rotation.set(.06, -.04 * s, 0); G.occhi.add(o); }
     // sbarra, tappetino, pedana
     const steel = new T.MeshStandardMaterial({ color: lin(0xe6eeec), roughness: .28, metalness: .5 }), post = () => new T.MeshStandardMaterial({ color: lin(0x4b9a92), roughness: .5, transparent: true });
     const cyl = (r, L, m, x, y, z, rz) => { const o = new T.Mesh(new T.CylinderGeometry(r, r, L, 24), m); o.position.set(x, y, z); o.rotation.z = rz || 0; o.castShadow = true; barG.add(o); return o; };
@@ -200,9 +265,9 @@ const Motore = (() => {
   const M4 = new T.Matrix4();
   function apply(ex, R, o) {
     const f = frames(R, ex); BONES.forEach((n, i) => bones[i].matrixWorld.compose(f[n].p, f[n].q, ONE));
-    for (const n of ['head', 'hal', 'har', 'fal', 'far', 'ftl', 'ftr', 'shl', 'shr']) { G[n].matrix.compose(f[n].p, f[n].q, ONE); G[n].matrixWorldNeedsUpdate = true; }
-    const fist = !!(ex.b || ex.fist); for (const s of ['l', 'r']) { G['fist' + s].visible = fist; G['open' + s].visible = !fist; }
-    G.hi.forEach((m) => (m.visible = !o.lo)); G.lo.forEach((m) => (m.visible = !!o.lo));
+    G.occhi.matrix.compose(f.head.p, f.head.q, ONE); G.occhi.matrixWorldNeedsUpdate = true;
+    const lo = !!o.lo, ana = !lo && (o.ana ?? mode === 'muscoli'), fist = !!(ex.b || ex.fist), hot = !lo && (ana || !!(o.heat || ex.m1.length)), s = lo || !!o.s, on = { hi: !s, lo: s, panta: true, aperta: !s && !fist, pugno: !s && fist, apertaS: s && !fist, pugnoS: s && fist, mus: hot };
+    for (const n in on) { if (on[n] && !G.m[n]) G.m[n] = G.mk[n](); if (G.m[n]) G.m[n].visible = on[n]; } for (const n of ['hi', 'lo', 'panta']) if (G.m[n]) G.m[n].castShadow = !ana; if (G.m.mus) G.m.mus.castShadow = ana; U.uAna.value = ana ? 1 : 0; U.uWin.value = lo ? 0 : 1;
     barG.visible = !!ex.b; matG.visible = !!ex.mat; matG.position.z = ex.mz || 0;
     MUS.forEach((m, i) => (U.uH.value[i] = o.heat ? o.heat[m] || 0 : ex.m1.includes(m) ? 1 : ex.m2.includes(m) ? .5 : 0)); U.uG.value = o.glow || 0;
     return f;
@@ -239,7 +304,7 @@ const Motore = (() => {
     disc.scale.setScalar(Math.max(F.s.x, F.s.z, .9) * 1.05 + .75); disc.position.x = F.c.x; disc.position.z = F.c.z;
     const dist = Math.max(hh / tan, hw / tan / asp) * (o.zoom || 1.03) + hd * .75;
     cam.aspect = asp; cam.position.set(F.c.x + Math.sin(az) * Math.cos(el) * dist, F.c.y + Math.sin(el) * dist, F.c.z + Math.cos(az) * Math.cos(el) * dist);
-    cam.lookAt(F.c); cam.updateProjectionMatrix();
+    cam.lookAt(F.c); const fo = o.foc || foco; if (fo) { const c = V(fo), r = fo[3]; cam.position.sub(F.c).normalize().multiplyScalar(r / tan).add(c); cam.lookAt(c); } cam.updateProjectionMatrix();
     for (const [s, m] of G.posts) m.opacity = Math.sin(az) * s > .55 ? .13 : 1;
     light.position.set(F.c.x + Math.sin(az - .75) * 2.6, 4.2, F.c.z + Math.cos(az - .75) * 2.6); light.target.position.set(F.c.x, .8, F.c.z);
     G.rim.position.set(F.c.x - Math.sin(az - .5) * 3, 2.6, F.c.z - Math.cos(az - .5) * 3); G.rim.target.position.copy(F.c); G.fill.position.set(F.c.x + Math.sin(az + 1) * 3, 1, F.c.z + Math.cos(az + 1) * 3); G.fill.target.position.copy(F.c);
@@ -276,19 +341,26 @@ const Motore = (() => {
   }
   function loop(now) {
     requestAnimationFrame(loop);
-    const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; frame++;
+    const raw = (now - last) / 1000 || 0, dt = Math.min(.1, raw); last = now; frame++; const t0 = performance.now(), small = [];
     const big = [...views].some((v) => v.big && v.cv.offsetParent !== null); const ovs = document.querySelectorAll('.ov'), top = ovs[ovs.length - 1];
-    if (dt > 0 && dt < .1 && [...views].some((v) => (v.big || v.hero) && v.vis)) { seen++; slow += dt > .034 ? 1 : 0; if (seen >= 90) { if (slow > 45 && Q > .5) { Q -= .25; if (ren && Q <= .5) { light.shadow.mapSize.set(1024, 1024); if (light.shadow.map) { light.shadow.map.dispose(); light.shadow.map = null; } } } seen = slow = 0; } }
+    if (raw > 0 && raw < 2 && [...views].some((v) => (v.big || v.hero) && v.vis)) { // qualità adattiva: scende se il telefono fatica
+      seen++; slow += raw; const n = slow > 4 && seen >= 12 ? seen : seen >= 60 ? seen : 0;
+      if (n) { const m = slow / n; if (m > .034 && Q > .5) { Q = m > .09 ? .5 : Q - .25; if (ren) { light.shadow.mapSize.set(1024, 1024); if (light.shadow.map) { light.shadow.map.dispose(); light.shadow.map = null; } } } seen = slow = 0; }
+    }
     for (const v of views) {
       if (!v.cv.isConnected) { drop(v.cv); continue; }
       if (!v.vis || v.cv.offsetParent === null || (top ? !top.contains(v.cv) : big && !v.big)) continue;
       if (v.on && !(calm.matches && !v.big)) v.t += dt * v.sp, v.turn && !v.held && (v.az += dt * v.turn);
-      if (!v.big && !v.hero && frame % 3) continue;
-      const rs = size(v.cv, (v.big || v.hero ? 2 : 1.6) * Q);
-      if (!v.on && !v.dirty && !rs) continue;
-      v.dirty = false; const S = draw(v.cv, v.ex, v.t, { az: v.az, el: v.el, zoom: v.zoom, heat: v.heat, lo: (!v.big && !v.hero) || Q <= .5, glow: v.on ? .5 + .5 * Math.sin(v.t * 4) : .5 }) || (v.tick && sample(v.ex, v.t));
-      if (S && v.tick) v.tick(S, v);
+      if (!v.big && !v.hero) { v.age = (v.age || 0) + 1; if (v.age >= 3 || v.dirty) small.push(v); continue; }
+      paint(v);
     }
+    small.sort((a, b) => b.age - a.age); for (const v of small) { paint(v); v.age = 0; if (performance.now() - t0 > 14) break; }
+  }
+  function paint(v) {
+      const rs = size(v.cv, (v.big || v.hero ? 2 : 1.6) * Q);
+      if (!v.on && !v.dirty && !rs) return;
+      v.dirty = false; const S = draw(v.cv, v.ex, v.t, { az: v.az, el: v.el, zoom: v.zoom, heat: v.heat, ana: v.ana, foc: v.foc, s: Q < 1, lo: (!v.big && !v.hero) || (Q <= .5 && !v.ana && mode === 'pelle'), glow: v.on ? .5 + .5 * Math.sin(v.t * 4) : .5 }) || (v.tick && sample(v.ex, v.t));
+      if (S && v.tick) v.tick(S, v);
   }
   requestAnimationFrame(loop);
 
@@ -324,5 +396,5 @@ const Motore = (() => {
     by(0x3B); return new Blob([new Uint8Array(out)], { type: 'image/gif' });
   }
   const POSA = { id: '_posa', m: 's', m1: [], m2: [], k: [[{ p: [0, .925, 0], f: [.14, .08, 0], t: [.3, 0, 1], k: [.25, 0, 1], h: [.4, .93, .04], d: [.25, -1, .1], e: [.6, 0, -1], c: [-2] }, 2.2, ''], [{ p: [0, .925, 0], f: [.14, .08, 0], t: [.3, 0, 1], k: [.25, 0, 1], h: [.405, .945, .04], d: [.25, -1, .1], e: [.6, 0, -1], c: [-4], s: [.006] }, 2.2, '']] };
-  return { pick, POSA, draw, view, drop, sample, solve, pose, mirror, prep, gif, pts, ok: init, BAR, MUS };
+  return { pick, POSA, draw, view, drop, sample, solve, pose, mirror, prep, gif, pts, ok: init, BAR, MUS, set foco(f) { foco = f; }, get modo() { return mode; }, set modo(m) { mode = m; views.forEach((v) => (v.dirty = true)); } };
 })();

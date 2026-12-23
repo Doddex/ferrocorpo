@@ -1,5 +1,5 @@
 // Offline: prima la rete per i file dell'app (così gli aggiornamenti arrivano subito), poi la copia salvata.
-const C = 'ferrocorpo-4', FILES = ['./', 'index.html', 'stile.css', 'three.min.js', 'corpo.js', 'motore.js', 'esercizi.js', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', ...['barlow-latin-400', 'barlow-latin-500', 'barlow-latin-600', 'barlow-condensed-latin-600', 'barlow-condensed-latin-700', 'barlow-condensed-latin-800'].map((f) => 'font/' + f + '-normal.woff2')];
+const C = 'ferrocorpo-5', FILES = ['./', 'index.html', 'stile.css', 'three.min.js', 'corpo.js', 'motore.js', 'esercizi.js', 'anatomia.js', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', ...['barlow-latin-400', 'barlow-latin-500', 'barlow-latin-600', 'barlow-condensed-latin-600', 'barlow-condensed-latin-700', 'barlow-condensed-latin-800'].map((f) => 'font/' + f + '-normal.woff2')];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(C).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== C).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
