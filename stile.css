@@ -84,7 +84,7 @@ main{padding-bottom:calc(84px + var(--sb))}
 .tools{position:absolute;left:0;right:0;bottom:10px;display:flex;gap:6px;justify-content:center}.tools button{background:#062b2ab8;color:#fff;border-radius:22px;padding:0 11px;font-weight:500;min-width:44px}.tools button[aria-pressed=true]{background:#fff;color:#0b2423}
 .body{max-width:1060px;margin:auto;padding:22px max(16px,var(--sr)) calc(40px + var(--sb)) max(16px,var(--sl));display:grid;gap:26px}@media(min-width:900px){.body.c{grid-template-columns:1.2fr 1fr;column-gap:56px}.body.c>.f{grid-column:1/-1}}
 .body h1{font-size:44px}.body h3{margin-bottom:10px}ol,ul{margin:0;padding-left:22px;display:grid;gap:8px}ol::marker{font-weight:700}.err{list-style:none;padding:0}.err li{padding-left:28px;position:relative}.err li::before{content:'';position:absolute;left:4px;top:7px;width:12px;height:12px;background:linear-gradient(45deg,transparent 40%,var(--hot) 40% 60%,transparent 60%),linear-gradient(-45deg,transparent 40%,var(--hot) 40% 60%,transparent 60%)}
-.tag{display:flex;flex-wrap:wrap;gap:6px}.tag span{padding:5px 12px;border-radius:16px;background:var(--warm)}.tag .a{background:var(--hot);color:var(--hotk);font-weight:600}
+.tag{display:flex;flex-wrap:wrap;gap:6px}.tag span,.tag button{padding:5px 14px;border-radius:22px;background:var(--warm);min-height:44px;font-weight:500}.tag .a{background:var(--hot);color:var(--hotk);font-weight:600}
 .acts{display:flex;flex-wrap:wrap;gap:10px}
 
 /* allenamento */
@@ -124,7 +124,7 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--pan);border:2px 
 .qk .stage{height:260px}.qk .b{position:absolute;inset:auto 0 0;background:linear-gradient(transparent,#062322ee 52%);padding-top:56px}.it .stage{height:92px}.it{grid-template-columns:92px 1fr auto}
 .big3 button{height:auto;padding:12px 6px;border-radius:20px;font-weight:400;font-size:14px;color:var(--soft)}.big3 b{display:block;font:700 23px/1.1 var(--t);color:var(--ink)}.big3 button[aria-pressed=true]{background:var(--hot);color:var(--hotk)}.big3 [aria-pressed=true] b{color:var(--hotk)}.seg button[aria-pressed=true],.opt button[aria-pressed=true]{background:var(--hot);color:var(--hotk)}
 .testb{width:100%;display:flex;justify-content:space-between;align-items:center;gap:14px;text-align:left;background:linear-gradient(100deg,#ff4d24,#ff7a3d);color:var(--hotk);border-radius:22px;padding:16px 20px;margin-bottom:12px}.testb b{display:block;font:800 26px/1 var(--t);margin-bottom:4px}.testb svg{width:30px;height:30px;flex:none}
-.tapbody{height:min(62svh,540px)}.taph{position:absolute;left:0;right:0;bottom:16px;text-align:center;pointer-events:none}.taph h2{font-size:38px}.taph p{color:#cfe6e0}.tapbody .chip{position:absolute;top:14px;right:16px;background:#062b2ac0;color:#fff}.heat{height:420px;border-radius:24px;margin-bottom:18px}
+.tapbody{height:min(62svh,540px)}.taph{position:absolute;left:0;right:0;bottom:16px;text-align:center;pointer-events:none}.taph h2{font-size:38px}.taph p{color:#cfe6e0}.tapbody .atl{position:absolute;top:14px;right:16px;left:16px;justify-content:flex-end;gap:8px}.tapbody .chip{background:#062b2ac0;color:#fff}.heat{height:420px;border-radius:24px;margin-bottom:18px}
 /* allenamento */
 .play{background:#062322}.play .stage canvas{z-index:1}.play .cue{z-index:2}.cntg{top:calc(76px + var(--st));--w:min(100vw,760px);font-size:min(calc(var(--w)/var(--n)*1.9),56svh)}.cntg.hit{animation:hit .34s ease-out}@keyframes hit{0%{transform:scale(1.16);filter:brightness(2.4)}100%{transform:none}}
 .tapb{position:absolute;z-index:3;top:calc(62px + var(--st));right:max(12px,var(--sr));background:#062b2ac0;color:#fff;font-size:15px}.tapping .stage{box-shadow:inset 0 0 0 4px var(--hot)}
@@ -143,3 +143,13 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--pan);border:2px 
 .seg button{min-height:46px}
 #pr:has(+#lim:not([hidden])){top:calc(122px + var(--st))}
 .det .card .stage{height:auto}
+
+.det .tools{flex-wrap:wrap;padding:0 8px}
+.det .tools button{padding:0 10px}
+.det .cue{bottom:calc(16px + var(--th,46px))}
+.anab{position:absolute;z-index:3;top:calc(62px + var(--st));left:max(12px,var(--sl));background:#062b2ac0;color:#fff;font-size:15px}
+.anab[aria-pressed=true]{background:#fff;color:#0b2423}
+.mus i.k{background:var(--ink)}
+.crd{font-size:14px}.crd a{color:inherit}
+@media(max-width:480px){.det .tools button{font-size:14px;padding:0 9px}}
+#pr{pointer-events:none}
